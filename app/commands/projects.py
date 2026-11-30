@@ -59,5 +59,5 @@ async def cmd_project(ctx: Ctx) -> None:
 
 def register(bot: "Bot") -> None:
     command(bot, "project", ("project", "проект", "проекты"), "project.view", cmd_project,
-            "ссылки проектов; изменение: <название> <ссылка|->", "[название] [ссылка|-]",
+            "ссылки проектов; изменить: <название> <ссылка>, удалить: <название> -", "[название] [ссылка или -]",
             extra_perms=("project.manage",))

@@ -191,7 +191,7 @@ def register(bot: "Bot") -> None:
     mod = {"category": "mod"}
     command(bot, "kick", ("kick", "кик"), "moderation.kick", cmd_kick, "исключить", "<цель> [причина]",
             needs_bot_admin=True, **mod)
-    command(bot, "mute", ("mute", "мут"), "moderation.mute", cmd_mute, "замутить", "<цель> [10m|1h|1d] [причина]",
+    command(bot, "mute", ("mute", "мут"), "moderation.mute", cmd_mute, "замутить", "<цель> [10m/1h/1d] [причина]",
             needs_bot_admin=True, **mod)
     command(bot, "unmute", ("unmute", "размут", "унмут"), "moderation.unmute", cmd_unmute, "снять мут", "<цель>", **mod)
     command(bot, "mutlist", ("mutlist", "муты", "мутлист", "mutelist"), "moderation.mutlist", cmd_mutlist,

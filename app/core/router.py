@@ -23,6 +23,13 @@ GREETING = (
 )
 
 
+DM_DENIED = (
+    "У вас недостаточно прав для использования бота в личных сообщениях.\n"
+    "Бот работает в беседах: добавьте сообщество в беседу и используйте команды там (/help)."
+)
+DM_REPLY_COOLDOWN = 30
+
+
 class Router:
     def __init__(self, bot: "Bot"):
         self.bot = bot
@@ -52,7 +59,7 @@ class Router:
 
         if peer_id < PEER_OFFSET:
             if from_id > 0:
-                await self.dispatch(Ctx(bot, peer_id, from_id, msg))
+                await self.on_private(msg, from_id)
             return
 
         await bot.repo.ensure_conversation(peer_id, chat_id_of(peer_id))
@@ -93,6 +100,16 @@ class Router:
                 await bot.repo.grant_role(peer_id, from_id, role["id"], None)
 
         await self.dispatch(Ctx(bot, peer_id, from_id, msg))
+
+    async def on_private(self, msg: dict, user_id: int) -> None:
+        """Личные сообщения: команды доступны только глобальным владельцам бота."""
+        bot = self.bot
+        if user_id in bot.config.bot_owner_ids:
+            await self.dispatch(Ctx(bot, user_id, user_id, msg))
+            return
+        if bot.cooldowns.check(("dm_denied", user_id), DM_REPLY_COOLDOWN):
+            return
+        await Ctx(bot, user_id, user_id, msg).reply(DM_DENIED)
 
     async def _enforce_ban(self, peer_id: int, user_id: int, cmid: int | None) -> None:
         bot = self.bot

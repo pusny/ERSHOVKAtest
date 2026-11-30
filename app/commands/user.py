@@ -194,7 +194,7 @@ def register(bot: "Bot") -> None:
     command(bot, "stats", ("stats", "инфо", "стата", "статистика"), "stats.self", cmd_stats,
             "статистика своя или участника", "[цель]", cooldown=3, extra_perms=("stats.other",))
     command(bot, "top", ("top", "топ"), "top.view", cmd_top,
-            "топ беседы", "[messages|warns|mutes|kicks|bans]", cooldown=5)
+            "топ беседы", "[messages/warns/mutes/kicks/bans]", cooldown=5)
     command(bot, "online", ("online", "онлайн"), "online.view", cmd_online,
             "кто был активен недавно", cooldown=5)
     command(bot, "search", ("search", "поиск"), "search.use", cmd_search,

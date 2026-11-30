@@ -164,6 +164,28 @@ def test_second_instance_uses_same_random_id(bot):
     assert bot.vk.keys[-1] != first
 
 
+def test_help_has_no_vk_link_markup(bot):
+    """VK превращает [x|y] в ссылку — в справке такого быть не должно (кроме упоминаний [idN|...])."""
+    import re
+
+    for cmd in bot.registry.commands.values():
+        assert not re.search(r"\[[^\]]*\|[^\]]*\]", cmd.usage + cmd.description), cmd.name
+    invite_bot(bot)
+    run(bot, message("/help", from_id=INVITER))
+    assert "[messages/warns/mutes/kicks/bans]" in bot.vk.last()
+
+
+def test_private_messages_denied_for_regular_users(bot):
+    run(bot, message("/help", from_id=MEMBER, peer_id=MEMBER))
+    assert "недостаточно прав" in bot.vk.last()
+    n = len(bot.vk.sent)
+    run(bot, message("привет", from_id=MEMBER, peer_id=MEMBER))  # кулдаун — без спама
+    assert len(bot.vk.sent) == n
+    # глобальный владелец бота пользуется командами в ЛС
+    run(bot, message("/conversations", from_id=OWNER_ID, peer_id=OWNER_ID))
+    assert "Беседы бота" in bot.vk.last()
+
+
 def test_duplicate_event_ignored(bot):
     invite_bot(bot)
     upd = message("/help", from_id=INVITER)
