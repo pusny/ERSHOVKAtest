@@ -14,13 +14,6 @@ from .common import command, dt, log, mention
 if TYPE_CHECKING:
     from ..bot import Bot
 
-CATEGORY_TITLES = {
-    "user": "Пользовательские",
-    "mod": "Модерация",
-    "admin": "Администрирование",
-    "botowner": "Владелец бота",
-}
-
 TOP_TYPES = {
     "messages": ("messages", "по сообщениям"), "сообщения": ("messages", "по сообщениям"),
     "warns": ("warns", "по предупреждениям"), "варны": ("warns", "по предупреждениям"),
@@ -28,34 +21,6 @@ TOP_TYPES = {
     "kicks": ("kicks", "по кикам"), "кики": ("kicks", "по кикам"),
     "bans": ("bans", "по банам"), "баны": ("bans", "по банам"),
 }
-
-
-async def cmd_help(ctx: Ctx) -> None:
-    bot = ctx.bot
-    groups: dict[str, list[str]] = {}
-    for cmd in bot.registry.commands.values():
-        if cmd.scope == "chat" and not ctx.is_chat:
-            continue
-        eff = await bot.effective_command(cmd, ctx.conv_id)
-        if not eff.enabled or not ctx.can(eff.permission):
-            continue
-        aliases = ", ".join("/" + a for a in cmd.ru_aliases[1:3])
-        line = f"{cmd.primary}"
-        if cmd.usage:
-            line += f" {cmd.usage}"
-        line += f" — {cmd.description}"
-        if aliases:
-            line += f" ({aliases})"
-        groups.setdefault(cmd.category, []).append(line)
-    if not groups:
-        await ctx.reply("Вам пока не доступна ни одна команда. Обратитесь к администратору беседы.")
-        return
-    parts = ["Доступные вам команды:"]
-    for cat in ("user", "mod", "admin", "botowner"):
-        if cat in groups:
-            parts.append(f"\n{CATEGORY_TITLES[cat]}:")
-            parts.extend(groups[cat])
-    await ctx.reply("\n".join(parts))
 
 
 async def cmd_stats(ctx: Ctx) -> None:
@@ -190,8 +155,6 @@ async def cmd_report(ctx: Ctx) -> None:
 
 
 def register(bot: "Bot") -> None:
-    command(bot, "help", ("help", "хелп", "помощь", "команды"), "help.view", cmd_help,
-            "список доступных команд", scope="any", cooldown=5)
     command(bot, "stats", ("stats", "инфо", "стата", "статистика"), "stats.self", cmd_stats,
             "статистика своя или участника", "[цель]", cooldown=3, extra_perms=("stats.other",))
     command(bot, "top", ("top", "топ"), "top.view", cmd_top,

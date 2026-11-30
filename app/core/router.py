@@ -258,6 +258,8 @@ class Router:
                 await self.bot.pager.on_event(event, payload)
             elif kind == "cf":
                 await self.bot.confirm.on_event(event, payload)
+            elif kind in self.bot.callbacks:
+                await self.bot.callbacks[kind](event, payload)
             else:
                 await self.bot.vk.answer_event(event["event_id"], int(event["user_id"]), int(event["peer_id"]))
         except VKAPIError as exc:

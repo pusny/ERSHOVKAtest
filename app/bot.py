@@ -7,7 +7,7 @@ import logging
 import os
 import socket
 from dataclasses import dataclass
-from typing import Any, Coroutine
+from typing import Any, Awaitable, Callable, Coroutine
 
 from .config import Config
 from .core.permissions import AccessService
@@ -62,6 +62,8 @@ class Bot:
         self.router = Router(self)
         self.scheduler = Scheduler(self)
         self._global_registry: dict[str, Any] = {}
+        # Обработчики callback-кнопок по типу payload["t"] (кроме встроенных pg/cf).
+        self.callbacks: dict[str, Callable[[dict, dict], Awaitable[None]]] = {}
         self._tasks: set[asyncio.Task] = set()
         self._peer_locks: dict[int, asyncio.Lock] = {}
         self._semaphore = asyncio.Semaphore(MAX_CONCURRENT_EVENTS)

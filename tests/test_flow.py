@@ -54,7 +54,7 @@ def test_strict_access_member_and_denied(bot):
     run(bot, message("/stats", from_id=40))
     assert "Недостаточно прав" in bot.vk.last()
     run(bot, message("/help", from_id=40))
-    assert "Доступные вам команды" in bot.vk.last()
+    assert "Справка бота" in bot.vk.last()
 
 
 def test_roles_hierarchy_and_warn_sanction(bot):
@@ -128,7 +128,7 @@ def test_global_owner_and_networks_and_settings(bot):
     run(bot, message("/project", from_id=INVITER))
     assert "site — https://example.com" in bot.vk.last()
     run(bot, message("/help", from_id=MEMBER))  # без роли (strict) help всё равно доступен
-    assert "Доступные вам команды" in bot.vk.last()
+    assert "Справка бота" in bot.vk.last()
 
 
 def test_works_without_global_owners(bot):
@@ -171,8 +171,55 @@ def test_help_has_no_vk_link_markup(bot):
     for cmd in bot.registry.commands.values():
         assert not re.search(r"\[[^\]]*\|[^\]]*\]", cmd.usage + cmd.description), cmd.name
     invite_bot(bot)
-    run(bot, message("/help", from_id=INVITER))
+    run(bot, message("/хелп топ", from_id=INVITER))
     assert "[сообщения/варны/муты/кики/баны]" in bot.vk.last()
+
+
+def _press(bot, user_id, keyboard, label, n=[0]):
+    import json
+
+    n[0] += 1
+    button = next(b for row in keyboard["buttons"] for b in row if b["action"]["label"] == label)
+    payload = json.loads(button["action"]["payload"])
+    run(bot, {"type": "message_event", "event_id": f"hp{n[0]}", "object": {
+        "peer_id": PEER, "user_id": user_id, "event_id": f"e{n[0]}", "payload": payload,
+        "conversation_message_id": 77}})
+
+
+def test_help_inline_buttons(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("/хелп", from_id=INVITER))
+    text, kb = bot.vk.sent[-1][1], bot.vk.sent[-1][2]
+    labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
+    assert labels == ["Пользовательские", "Модерация", "Администрирование"]  # владельца бота нет
+    assert len([b for row in kb["buttons"] for b in row]) <= 10
+    # раздел «Модерация» -> страница с кнопками команд
+    _press(bot, INVITER, kb, "Модерация")
+    section = bot.vk.edits[-1][2]
+    assert "Модерация" in section and "/кик" in section
+    # кнопки раздела берём из «отправленного» edit — эмулируем: строим тот же вид
+    from app.commands.help import _section, _visible
+
+    access = bot.loop.run_until_complete(bot.access.compute(PEER, INVITER))
+    groups = bot.loop.run_until_complete(_visible(bot, PEER, access))
+    _, sec_kb = _section(groups, "mod", 1, INVITER)
+    assert sum(len(r) for r in sec_kb["buttons"]) <= 10
+    _press(bot, INVITER, sec_kb, "/мут")
+    detail = bot.vk.edits[-1][2]
+    assert "Как писать: /мут" in detail and "Нужное право: мут" in detail and "Примеры:" in detail
+    # чужое нажатие не меняет справку
+    n = len(bot.vk.edits)
+    _press(bot, MEMBER, kb, "Модерация")
+    assert len(bot.vk.edits) == n
+    # участник видит только пользовательский раздел
+    run(bot, message("/хелп", from_id=MEMBER))
+    member_labels = [b["action"]["label"] for row in bot.vk.sent[-1][2]["buttons"] for b in row]
+    assert member_labels == ["Пользовательские"]
+    run(bot, message("/хелп кик", from_id=MEMBER))
+    assert "недоступна" in bot.vk.last()
+    run(bot, message("/хелп сетка вход", from_id=INVITER))
+    assert "Как писать: /сетка вход" in bot.vk.last()
 
 
 def test_interface_is_russian(bot):
