@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from dataclasses import dataclass
 from typing import Any, Coroutine
@@ -16,6 +17,7 @@ from .core.settings import SettingsService
 from .db import Database
 from .repo import Repo
 from .vk import VK, VKAPI, VKAPIError, PEER_OFFSET
+from .vk.adapter import detect_group_id
 from .vk.longpoll import BotsLongPoll
 
 log = logging.getLogger(__name__)
@@ -99,9 +101,20 @@ class Bot:
         return EffectiveCommand(enabled, permission, cooldown)
 
     # ------------------------------------------------------------------ жизненный цикл
+    async def _resolve_group_id(self) -> None:
+        if self.config.vk_group_id:
+            return
+        group_id = await detect_group_id(self.api)
+        self.config = dataclasses.replace(self.config, vk_group_id=group_id)
+        self.vk.group_id = group_id
+        log.info("ID сообщества определён по токену", extra={"data": {"group_id": group_id}})
+
     async def start(self) -> None:
         await self.db.connect()
         await self.api.start()
+        await self._resolve_group_id()
+        if not self.config.bot_owner_ids:
+            log.info("BOT_OWNER_IDS не задан: глобальных владельцев нет, владелец беседы — тот, кто добавил бота")
         entries = [
             {
                 "command": c.name,
@@ -119,9 +132,10 @@ class Bot:
         log.info("Бот запущен", extra={"data": {"commands": len(self.registry.commands), "group_id": self.config.vk_group_id}})
 
     async def stop(self) -> None:
-        for task in list(self._tasks):
+        tasks = list(self._tasks)
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         await self.api.close()
         await self.db.close()
 
@@ -137,14 +151,14 @@ class Bot:
                     log.exception("Ошибка обработки события", extra={"data": {"type": update.get("type"), "peer_id": peer_id}})
 
     async def run(self) -> None:
-        await self.start()
-        scheduler_task = self.spawn(self.scheduler.run())
         try:
+            await self.start()
+            self.spawn(self.scheduler.run())
             longpoll = BotsLongPoll(self.api, self.config.vk_group_id)
             async for update in longpoll.listen():
                 self.spawn(self._process(update))
         finally:
-            scheduler_task.cancel()
+            # Закрываем всё при любом исходе, иначе поток aiosqlite не даст процессу завершиться.
             await self.stop()
 
 

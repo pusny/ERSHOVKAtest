@@ -50,6 +50,15 @@ def chat_id_of(peer_id: int) -> int:
     return peer_id - PEER_OFFSET
 
 
+async def detect_group_id(api: VKAPI) -> int:
+    """ID сообщества, которому принадлежит токен (groups.getById без параметров)."""
+    resp = await api.call("groups.getById")
+    groups = resp.get("groups") if isinstance(resp, dict) else resp
+    if not groups:
+        raise VKAPIError(-3, "не удалось определить сообщество по токену", "groups.getById")
+    return int(groups[0]["id"])
+
+
 class VK:
     def __init__(self, api: VKAPI, group_id: int):
         self.api = api

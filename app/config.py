@@ -121,13 +121,13 @@ class Config:
 
     @classmethod
     def from_env(cls) -> "Config":
-        missing = [n for n in ("VK_TOKEN", "VK_GROUP_ID", "BOT_OWNER_IDS") if not _str(n)]
-        if missing:
-            raise ConfigError("Не заданы обязательные переменные окружения: " + ", ".join(missing))
+        if not _str("VK_TOKEN"):
+            raise ConfigError("Не задана обязательная переменная окружения VK_TOKEN (ключ доступа сообщества)")
 
-        group_raw = (_str("VK_GROUP_ID") or "").lower().removeprefix("club").removeprefix("public").lstrip("-")
+        # VK_GROUP_ID необязателен: если не задан (0), ID сообщества определяется по токену при запуске.
+        group_raw = (_str("VK_GROUP_ID", "0") or "0").lower().removeprefix("club").removeprefix("public").lstrip("-")
         try:
-            group_id = int(group_raw)
+            group_id = int(group_raw or "0")
         except ValueError as exc:
             raise ConfigError("VK_GROUP_ID должен быть числом") from exc
 
@@ -135,9 +135,9 @@ class Config:
         if warn_action not in ("mute", "ban", "kick"):
             raise ConfigError("WARN_ACTION должен быть mute, ban или kick")
 
+        # BOT_OWNER_IDS необязателен: владелец каждой беседы — тот, кто добавил бота.
+        # Глобальные владельцы нужны только для команд /conversations.
         owners = _ids("BOT_OWNER_IDS")
-        if not owners:
-            raise ConfigError("BOT_OWNER_IDS должен содержать хотя бы один ID")
 
         min_nick = _int("MIN_NICK_LENGTH", 2, 1, 64)
         max_nick = _int("MAX_NICK_LENGTH", 32, 1, 64)

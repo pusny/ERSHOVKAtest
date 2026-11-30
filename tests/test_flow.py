@@ -131,6 +131,20 @@ def test_global_owner_and_networks_and_settings(bot):
     assert "Доступные вам команды" in bot.vk.last()
 
 
+def test_works_without_global_owners(bot):
+    import dataclasses
+
+    bot.config = dataclasses.replace(bot.config, bot_owner_ids=frozenset())
+    invite_bot(bot)
+    conv = bot.loop.run_until_complete(bot.repo.get_conversation(PEER))
+    assert conv["bot_owner_user_id"] == INVITER
+    grant_admin(bot)
+    run(bot, message("/kick 20", from_id=INVITER))
+    assert (PEER, MEMBER) in bot.vk.kicked
+    run(bot, message("/conversations", from_id=INVITER))
+    assert "Недостаточно прав" in bot.vk.last()
+
+
 def test_duplicate_event_ignored(bot):
     invite_bot(bot)
     upd = message("/help", from_id=INVITER)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .config import Config, ConfigError, load_dotenv
 from .logging_setup import setup_logging
+from .vk import VKAPIError
 
 
 def run() -> None:
@@ -39,6 +40,10 @@ def run() -> None:
             await bot.run()
         except asyncio.CancelledError:
             logging.getLogger(__name__).info("Остановка бота")
+        except VKAPIError as exc:
+            hint = " Проверьте VK_TOKEN: нужен ключ доступа сообщества." if exc.code == 5 else ""
+            logging.getLogger(__name__).error("Не удалось запустить бота: ошибка VK %s (%s).%s", exc.code, exc.method, hint)
+            raise SystemExit(1) from None
 
     try:
         asyncio.run(_main())
