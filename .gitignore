@@ -1,0 +1,26 @@
+# секреты
+.env
+.env.*
+!.env.example
+
+# данные бота (БД, логи)
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# IDE
+.idea/
+.vscode/
+.DS_Store

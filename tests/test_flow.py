@@ -1,0 +1,140 @@
+"""Сквозные сценарии с фейковым VK."""
+from tests.conftest import GROUP_ID, OWNER_ID, PEER, message, run
+
+INVITER = 10
+MEMBER = 20
+MOD = 30
+
+
+def invite_bot(bot):
+    run(bot, message(from_id=INVITER, action={"type": "chat_invite_user", "member_id": -GROUP_ID}))
+
+
+def grant_admin(bot):
+    bot.vk.is_admin = True
+    bot.vk.members = {INVITER: {"is_owner": True}, MEMBER: {}, MOD: {}}
+    return bot.loop.run_until_complete(bot.admin.check(PEER))
+
+
+def test_invite_assigns_owner_and_greets(bot):
+    invite_bot(bot)
+    conv = bot.loop.run_until_complete(bot.repo.get_conversation(PEER))
+    assert conv["bot_owner_user_id"] == INVITER
+    assert "Я назначил владельцем чата в боте пользователя [id10|" in bot.vk.texts()
+    assert "Выдайте мне права администратора" in bot.vk.texts()
+    # повторное приглашение не перезаписывает владельца
+    run(bot, message(from_id=MEMBER, action={"type": "chat_invite_user", "member_id": -GROUP_ID}))
+    conv = bot.loop.run_until_complete(bot.repo.get_conversation(PEER))
+    assert conv["bot_owner_user_id"] == INVITER
+
+
+def test_moderation_requires_bot_admin_then_works(bot):
+    invite_bot(bot)
+    run(bot, message("/kick 20 спам", from_id=INVITER))
+    assert bot.vk.last() == "Выдайте мне права администратора в беседе, иначе я не смогу выполнить это действие."
+    assert grant_admin(bot) is True
+    assert "Права администратора получены. Модерация включена." in bot.vk.texts()
+    run(bot, message("/kick 20 спам", from_id=INVITER))
+    assert (PEER, MEMBER) in bot.vk.kicked
+    assert "исключён" in bot.vk.last()
+
+
+def test_strict_access_member_and_denied(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("привет", from_id=MEMBER))  # авто-роль member
+    run(bot, message("/kick 30", from_id=MEMBER))
+    assert "Недостаточно прав" in bot.vk.last()
+    run(bot, message("/nick Вася", from_id=MEMBER))
+    assert "Ваш ник установлен: Вася" in bot.vk.last()
+    run(bot, message("/nick вася", from_id=MOD))  # MOD получил member автоматически; ник уникален без учёта регистра
+    assert "уже занят" in bot.vk.last()
+    # strict без авто-роли: пользователь без роли может только /help и /q
+    run(bot, message("/settings auto_member_role off", from_id=INVITER))
+    run(bot, message("/stats", from_id=40))
+    assert "Недостаточно прав" in bot.vk.last()
+    run(bot, message("/help", from_id=40))
+    assert "Доступные вам команды" in bot.vk.last()
+
+
+def test_roles_hierarchy_and_warn_sanction(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("привет", from_id=MEMBER))
+    run(bot, message("/role 30 moderator", from_id=INVITER))
+    assert "получает роль «moderator»" in bot.vk.last()
+    # модератор не может модерировать владельца
+    run(bot, message("/warn 10", from_id=MOD))
+    assert "выше или равной" in bot.vk.last()
+    # три варна -> мут по умолчанию
+    for _ in range(3):
+        run(bot, message("/warn флуд", from_id=MOD, reply_from=MEMBER))
+    assert "замучен" in bot.vk.last() and "сброшены" in bot.vk.last()
+    assert (PEER, MEMBER, True) in bot.vk.restricted
+    mute = bot.loop.run_until_complete(bot.repo.active_mute(PEER, MEMBER))
+    assert mute is not None
+    # сообщения замученного удаляются
+    before = len(bot.vk.deleted)
+    run(bot, message("я молчу?", from_id=MEMBER))
+    assert len(bot.vk.deleted) == before + 1
+    # истечение мута планировщиком
+    bot.loop.run_until_complete(bot.db.execute("UPDATE mutes SET expires_at=0"))
+    bot.loop.run_until_complete(bot.scheduler.expire_mutes())
+    assert "истёк" in bot.vk.last()
+    assert (PEER, MEMBER, False) in bot.vk.restricted
+
+
+def test_ban_autokick_and_confirmation(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("/ban 20 реклама", from_id=INVITER))
+    assert "забанен" in bot.vk.last()
+    bot.vk.kicked.clear()
+    run(bot, message(from_id=MOD, action={"type": "chat_invite_user", "member_id": MEMBER}))
+    assert (PEER, MEMBER) in bot.vk.kicked
+
+    # подтверждение массового сброса ников
+    run(bot, message("/nick Петя", from_id=INVITER))
+    run(bot, message("/-niki", from_id=INVITER))
+    kb = bot.vk.sent[-1][2]
+    import json
+    payload = json.loads(kb["buttons"][0][0]["action"]["payload"])
+    event = {"type": "message_event", "event_id": "cb1", "object": {
+        "peer_id": PEER, "user_id": MOD, "event_id": "x", "payload": payload, "conversation_message_id": 5}}
+    run(bot, event)  # чужое нажатие игнорируется
+    assert not bot.vk.edits
+    event = {"type": "message_event", "event_id": "cb2", "object": {
+        "peer_id": PEER, "user_id": INVITER, "event_id": "y", "payload": payload, "conversation_message_id": 5}}
+    run(bot, event)
+    assert "Удалено: 1" in bot.vk.edits[-1][2]
+
+
+def test_global_owner_and_networks_and_settings(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("/conversations", from_id=OWNER_ID))
+    assert "Беседы бота (1)" in bot.vk.last()
+    run(bot, message("/conversations", from_id=INVITER))
+    assert "Недостаточно прав" in bot.vk.last()
+    run(bot, message("/+global ершовка", from_id=INVITER))
+    run(bot, message("/global join ершовка", from_id=INVITER))
+    assert "подключена" in bot.vk.last()
+    run(bot, message("/settings warn_threshold 5", from_id=INVITER))
+    assert "= 5" in bot.vk.last()
+    run(bot, message("/cmd disable top", from_id=INVITER))
+    run(bot, message("/top", from_id=INVITER))
+    assert "отключена" in bot.vk.last()
+    run(bot, message("/project site https://example.com", from_id=INVITER))
+    run(bot, message("/project", from_id=INVITER))
+    assert "site — https://example.com" in bot.vk.last()
+    run(bot, message("/help", from_id=MEMBER))  # без роли (strict) help всё равно доступен
+    assert "Доступные вам команды" in bot.vk.last()
+
+
+def test_duplicate_event_ignored(bot):
+    invite_bot(bot)
+    upd = message("/help", from_id=INVITER)
+    run(bot, upd)
+    n = len(bot.vk.sent)
+    run(bot, upd)
+    assert len(bot.vk.sent) == n
