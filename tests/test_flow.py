@@ -186,6 +186,20 @@ def _press(bot, user_id, keyboard, label, n=[0]):
         "conversation_message_id": 77}})
 
 
+def test_role_create_with_priority(bot):
+    invite_bot(bot)
+    run(bot, message("/роль создать хелпер 65 Помощник модераторов", from_id=INVITER))
+    assert "Роль «хелпер» создана (приоритет 65" in bot.vk.last()
+    role = bot.loop.run_until_complete(bot.repo.get_role(PEER, "хелпер"))
+    assert role["priority"] == 65 and role["description"] == "Помощник модераторов"
+    run(bot, message("/роль создать стажёр", from_id=INVITER))
+    assert "приоритет 20" in bot.vk.last()
+    run(bot, message("/роль создать босс 100", from_id=INVITER))  # владелец беседы — уровень 100
+    assert "от 1 до 99" in bot.vk.last()
+    run(bot, message("/роль создать 65", from_id=INVITER))
+    assert "не только цифры" in bot.vk.last()
+
+
 def test_help_inline_buttons(bot):
     invite_bot(bot)
     grant_admin(bot)

@@ -27,7 +27,7 @@ USAGE = (
     "Использование:\n"
     "/роль <цель> <роль> — выдать роль\n"
     "/роль <цель> -<роль> — снять роль\n"
-    "/роль создать <имя> <описание> — создать роль\n"
+    "/роль создать <имя> [приоритет] [описание] — создать роль\n"
     "/роль удалить <имя> — удалить роль\n"
     "/роль право <роль> +<право> -<право> … — изменить права роли\n"
     "/роль приоритет <роль> <число> — уровень роли\n"
@@ -73,17 +73,27 @@ async def cmd_role(ctx: Ctx) -> None:
 async def _create(ctx: Ctx) -> None:
     ctx.require("roles.edit")
     if len(ctx.args) < 2:
-        raise UserError("Использование: /роль создать <имя> <описание>")
+        raise UserError("Использование: /роль создать <имя> [приоритет] [описание]")
     name = ctx.args[1].lower()
-    if not ROLE_NAME_RE.match(name) or name in RESERVED or name in SYSTEM_ROLES:
-        raise UserError("Имя роли: 2–32 символа (буквы, цифры, _), не служебное слово и не имя системной роли.")
-    description = safe_text(ctx.rest(2), 200)
+    if not ROLE_NAME_RE.match(name) or name.isdigit() or name in RESERVED or name in SYSTEM_ROLES:
+        raise UserError(
+            "Имя роли: 2–32 символа (буквы, цифры, _), не только цифры, "
+            "не служебное слово и не имя системной роли."
+        )
     assert ctx.access is not None
-    priority = DEFAULT_CUSTOM_PRIORITY
-    if not ctx.access.is_bot_owner and priority >= ctx.access.level:
-        priority = ctx.access.level - 1
-    if priority < 1:
+    max_priority = 999 if ctx.access.is_bot_owner else ctx.access.level - 1
+    if max_priority < 1:
         raise UserError("Недостаточный уровень для создания ролей.")
+
+    # Необязательный приоритет — число сразу после имени: /роль создать хелпер 65 Помощник
+    if len(ctx.args) >= 3 and ctx.args[2].isdigit():
+        priority = int(ctx.args[2])
+        if not 1 <= priority <= max_priority:
+            raise UserError(f"Приоритет должен быть от 1 до {max_priority} (ниже вашего уровня).")
+        description = safe_text(ctx.rest(3), 200)
+    else:
+        priority = min(DEFAULT_CUSTOM_PRIORITY, max_priority)
+        description = safe_text(ctx.rest(2), 200)
     try:
         await ctx.bot.repo.create_role(ctx.peer_id, name, description, priority, ctx.user_id)
     except sqlite3.IntegrityError as exc:
