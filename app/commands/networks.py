@@ -172,7 +172,7 @@ async def cmd_mailing(ctx: Ctx) -> None:
     delivered, failed = 0, []
     for c in targets:
         try:
-            await bot.vk.send(c["id"], body)
+            await bot.vk.send(c["id"], body, dedup_key=f"mail:{ctx.peer_id}:{ctx.cmid}:{c['id']}")
             delivered += 1
         except VKAPIError as exc:
             failed.append(f"{c['title'] or c['id']} ({exc.code})")

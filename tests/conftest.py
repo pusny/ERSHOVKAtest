@@ -18,6 +18,7 @@ class FakeVK:
     def __init__(self, group_id: int):
         self.group_id = group_id
         self.sent: list[tuple[int, str, dict | None]] = []
+        self.keys: list[str | None] = []
         self.edits: list[tuple[int, int, str]] = []
         self.kicked: list[tuple[int, int]] = []
         self.restricted: list[tuple[int, int, bool]] = []
@@ -30,9 +31,10 @@ class FakeVK:
     def bot_member_id(self) -> int:
         return -self.group_id
 
-    async def send(self, peer_id, text, keyboard=None, mentions=False, parse_links=False):
+    async def send(self, peer_id, text, keyboard=None, mentions=False, parse_links=False, dedup_key=None):
         self._cmid += 1
         self.sent.append((peer_id, text, keyboard))
+        self.keys.append(dedup_key)
         return self._cmid
 
     async def edit(self, peer_id, cmid, text, keyboard=None):

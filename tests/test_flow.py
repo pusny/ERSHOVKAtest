@@ -145,6 +145,25 @@ def test_works_without_global_owners(bot):
     assert "Недостаточно прав" in bot.vk.last()
 
 
+def test_second_instance_uses_same_random_id(bot):
+    """Вторая копия бота (своя БД) считает тот же dedup_key -> VK отправит ответ один раз."""
+    from app.vk.adapter import stable_random_id
+
+    invite_bot(bot)
+    upd = message("/help", from_id=INVITER)
+    run(bot, upd)
+    first = bot.vk.keys[-1]
+    # имитируем вторую копию: она не видела этого события
+    bot.loop.run_until_complete(bot.db.execute("DELETE FROM processed_events"))
+    run(bot, upd)
+    second = bot.vk.keys[-1]
+    assert first and first == second
+    assert stable_random_id(first + ":0") == stable_random_id(second + ":0")
+    # разные сообщения дают разные ключи
+    run(bot, message("/help", from_id=INVITER))
+    assert bot.vk.keys[-1] != first
+
+
 def test_duplicate_event_ignored(bot):
     invite_bot(bot)
     upd = message("/help", from_id=INVITER)

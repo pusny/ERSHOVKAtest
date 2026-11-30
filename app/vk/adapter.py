@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import zlib
 from typing import Any, Iterable
 
 from .api import VKAPI, VKAPIError
@@ -46,6 +47,16 @@ def split_text(text: str, limit: int = MAX_MESSAGE_LEN) -> list[str]:
     return chunks
 
 
+def stable_random_id(key: str) -> int:
+    """Детерминированный random_id: VK не отправит второе сообщение с тем же random_id.
+
+    Если по ошибке работают две копии бота, обе посчитают одинаковый random_id
+    для ответа на одно и то же сообщение, и пользователь получит ответ один раз.
+    """
+    value = zlib.crc32(key.encode("utf-8")) & 0x7FFFFFFF
+    return value or 1
+
+
 def chat_id_of(peer_id: int) -> int:
     return peer_id - PEER_OFFSET
 
@@ -76,16 +87,23 @@ class VK:
         keyboard: dict | None = None,
         mentions: bool = False,
         parse_links: bool = False,
+        dedup_key: str | None = None,
     ) -> int | None:
-        """Отправить сообщение. Возвращает conversation_message_id последней части."""
+        """Отправить сообщение. Возвращает conversation_message_id последней части.
+
+        dedup_key — ключ для детерминированного random_id (защита от дублей).
+        """
         chunks = split_text(text)
         cmid: int | None = None
         for index, chunk in enumerate(chunks):
             last = index == len(chunks) - 1
+            random_id = (
+                stable_random_id(f"{dedup_key}:{index}") if dedup_key else random.randint(1, 2**31 - 1)
+            )
             resp = await self.api.call(
                 "messages.send",
                 peer_ids=peer_id,
-                random_id=random.randint(1, 2**31 - 1),
+                random_id=random_id,
                 message=chunk,
                 keyboard=keyboard if (last and keyboard) else None,
                 disable_mentions=0 if mentions else 1,

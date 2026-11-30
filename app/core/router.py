@@ -107,7 +107,10 @@ class Router:
         try:
             if await sanctions.kick(bot, peer_id, user_id, None, "автокик: пользователь в бане", record=False):
                 mention = await bot.users.mention(peer_id, user_id)
-                await bot.vk.send(peer_id, f"{mention} находится в бане этой беседы и был исключён.")
+                await bot.vk.send(
+                    peer_id, f"{mention} находится в бане этой беседы и был исключён.",
+                    dedup_key=f"autokick:{peer_id}:{user_id}:{cmid}",
+                )
                 await bot.repo.log_action(peer_id, None, user_id, "ban.autokick", None, "ok")
         except (UserError, VKAPIError) as exc:
             log.warning("Автокик не удался: %s", exc)
@@ -122,7 +125,7 @@ class Router:
             if kind == "chat_invite_user_by_link":
                 member_id = member_id or from_id
             if member_id == bot.vk.bot_member_id:
-                await self._on_bot_invited(peer_id, from_id)
+                await self._on_bot_invited(peer_id, from_id, msg.get("conversation_message_id"))
                 return
             if member_id <= 0:
                 return
@@ -134,7 +137,10 @@ class Router:
             welcome = await bot.settings.get(peer_id, "welcome")
             if welcome:
                 mention = await bot.users.mention(peer_id, member_id)
-                await bot.vk.send(peer_id, f"{mention}, {safe_text(welcome)}")
+                await bot.vk.send(
+                    peer_id, f"{mention}, {safe_text(welcome)}",
+                    dedup_key=f"welcome:{peer_id}:{member_id}:{msg.get('conversation_message_id')}",
+                )
             return
 
         if kind == "chat_kick_user":
@@ -150,7 +156,7 @@ class Router:
             await bot.repo.set_conversation_title(peer_id, (action.get("text") or "")[:255] or None)
             return
 
-    async def _on_bot_invited(self, peer_id: int, inviter: int) -> None:
+    async def _on_bot_invited(self, peer_id: int, inviter: int, cmid: int | None = None) -> None:
         bot = self.bot
         if inviter > 0:
             await bot.repo.upsert_user(inviter, None, inviter in bot.config.bot_owner_ids)
@@ -169,7 +175,9 @@ class Router:
         conv = await bot.repo.get_conversation(peer_id)
         owner_id = conv["bot_owner_user_id"] if conv else None
         owner = await bot.users.mention(peer_id, owner_id) if owner_id else "(не определён)"
-        await bot.vk.send(peer_id, GREETING.format(owner=owner), mentions=True)
+        await bot.vk.send(
+            peer_id, GREETING.format(owner=owner), mentions=True, dedup_key=f"greet:{peer_id}:{inviter}:{cmid}"
+        )
         await bot.admin.check(peer_id)
 
     # ------------------------------------------------------------------ команды

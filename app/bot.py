@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import os
+import socket
 from dataclasses import dataclass
 from typing import Any, Coroutine
 
@@ -129,7 +131,10 @@ class Bot:
         self._global_registry = await self.repo.sync_registry(entries)
         for owner_id in self.config.bot_owner_ids:
             await self.repo.upsert_user(owner_id, None, True)
-        log.info("Бот запущен", extra={"data": {"commands": len(self.registry.commands), "group_id": self.config.vk_group_id}})
+        log.info("Бот запущен", extra={"data": {
+            "commands": len(self.registry.commands), "group_id": self.config.vk_group_id,
+            "host": socket.gethostname(), "pid": os.getpid(),
+        }})
 
     async def stop(self) -> None:
         tasks = list(self._tasks)

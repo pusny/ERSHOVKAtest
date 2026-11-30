@@ -25,6 +25,7 @@ class Ctx:
     args: list[str] = field(default_factory=list)
     args_text: str = ""
     access: Access | None = None
+    _replies: int = 0
 
     @property
     def is_chat(self) -> bool:
@@ -43,7 +44,14 @@ class Ctx:
         return self.message.get("conversation_message_id")
 
     async def reply(self, text: str, keyboard: dict | None = None, mentions: bool = False, parse_links: bool = False) -> int | None:
-        return await self.bot.vk.send(self.peer_id, text, keyboard=keyboard, mentions=mentions, parse_links=parse_links)
+        # Ключ зависит только от исходного сообщения и порядкового номера ответа,
+        # поэтому одинаков в любой копии бота -> VK доставит ответ один раз.
+        self._replies += 1
+        source = self.message.get("conversation_message_id") or self.message.get("id") or 0
+        key = f"r:{self.peer_id}:{self.user_id}:{source}:{self._replies}"
+        return await self.bot.vk.send(
+            self.peer_id, text, keyboard=keyboard, mentions=mentions, parse_links=parse_links, dedup_key=key
+        )
 
     async def setting(self, key: str) -> Any:
         return await self.bot.settings.get(self.peer_id, key)

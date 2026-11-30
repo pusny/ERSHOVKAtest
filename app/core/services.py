@@ -320,7 +320,10 @@ class AdminWatcher:
             await bot.repo.log_action(peer_id, None, None, "bot.admin_granted", None, "ok")
             if notify:
                 try:
-                    await bot.vk.send(peer_id, "Права администратора получены. Модерация включена.")
+                    await bot.vk.send(
+                        peer_id, "Права администратора получены. Модерация включена.",
+                        dedup_key=f"admin_granted:{peer_id}:{int(time.time()) // 3600}",
+                    )
                 except VKAPIError as exc:
                     log.warning("Не удалось отправить уведомление: %s", exc)
         return is_admin
