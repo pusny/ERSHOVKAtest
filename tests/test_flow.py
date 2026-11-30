@@ -194,10 +194,28 @@ def test_interface_is_russian(bot):
     run(bot, message("/роль право модератор +бан -варн", from_id=INVITER))
     assert "Добавлены: бан" in bot.vk.last() and "Удалены: варн" in bot.vk.last()
     # русские настройки
-    run(bot, message("/настройки наказание_за_варны бан", from_id=INVITER))
-    assert "«наказание_за_варны» = бан" in bot.vk.last()
+    run(bot, message("/настройки наказание за варны бан", from_id=INVITER))
+    assert "«наказание за варны» = бан" in bot.vk.last()
+    run(bot, message("/настройки наказание_за_варны кик", from_id=INVITER))  # старый вариант тоже работает
+    assert "«наказание за варны» = кик" in bot.vk.last()
     run(bot, message("/настройки", from_id=INVITER))
-    assert "порог_варнов" in bot.vk.last() and "warn_threshold" not in bot.vk.last()
+    assert "порог варнов" in bot.vk.last() and "_" not in bot.vk.last() and "warn_threshold" not in bot.vk.last()
+    run(bot, message("/настройки правила Не спамить и не флудить", from_id=INVITER))
+    run(bot, message("/правила", from_id=MEMBER))
+    assert "Не спамить и не флудить" in bot.vk.last()
+    # права из нескольких слов
+    run(bot, message("/роль право модератор +выдача ролей +список банов -кик", from_id=INVITER))
+    text = bot.vk.last()
+    assert "Добавлены: выдача ролей" in text and "Удалены: кик" in text
+    run(bot, message("/роли", from_id=INVITER))
+    assert "_" not in bot.vk.last()
+    run(bot, message("/списокправ", from_id=INVITER))
+    assert "_" not in bot.vk.last()
+    # команды из нескольких слов в /команда
+    run(bot, message("/команда право сетка вход выдача ролей", from_id=INVITER))
+    assert "/сетка вход теперь нужно право «выдача ролей»" in bot.vk.last()
+    run(bot, message("/команда пауза сетка список 10", from_id=INVITER))
+    assert "Пауза для /сетка список: 10 сек." in bot.vk.last()
     run(bot, message("/команда выкл топ", from_id=INVITER))
     assert "Команда /топ отключена" in bot.vk.last()
     run(bot, message("/кик 10", from_id=MEMBER))

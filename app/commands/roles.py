@@ -118,11 +118,14 @@ async def _perm(ctx: Ctx) -> None:
     _can_manage_role(ctx, role)
     assert ctx.access is not None
     added, removed, errors = [], [], []
-    for token in ctx.args[2:]:
-        sign, raw = token[:1], token[1:]
+    for sign, raw in _split_perm_args(ctx.args[2:]):
+        token = f"{sign}{raw}"
         node = perm_from_input(raw) if raw else ""
-        if sign not in "+-" or not node or not PERM_RE.match(node):
+        if sign not in ("+", "-") or not node:
             errors.append(f"«{token}» — ожидается +право или -право")
+            continue
+        if not PERM_RE.match(node):
+            errors.append(f"«{raw}» — неизвестное право (см. /списокправ)")
             continue
         if node.startswith("botowner."):
             errors.append(f"«{raw}» — право только владельца бота")
@@ -152,6 +155,22 @@ async def _perm(ctx: Ctx) -> None:
     if errors:
         lines.append("Ошибки: " + "; ".join(errors))
     await ctx.reply("\n".join(lines))
+
+
+def _split_perm_args(tokens: list[str]) -> list[tuple[str, str]]:
+    """«+выдача ролей -бан» -> [("+", "выдача ролей"), ("-", "бан")].
+
+    Слово без + или - в начале продолжает название предыдущего права.
+    """
+    items: list[tuple[str, list[str]]] = []
+    for token in tokens:
+        if token[:1] in ("+", "-"):
+            items.append((token[:1], [token[1:]] if token[1:] else []))
+        elif items:
+            items[-1][1].append(token)
+        else:
+            items.append(("", [token]))
+    return [(sign, " ".join(words)) for sign, words in items]
 
 
 async def _priority(ctx: Ctx) -> None:
@@ -233,7 +252,7 @@ async def cmd_perms(ctx: Ctx) -> None:
             continue
         lines.append(f"{code} — {title}")
     lines.append("\nГруппы: модерация.*, ники.*, роли.*, сетки.*, проекты.*, настройки.*, статистика.*")
-    lines.append("Пример: /роль право модератор +бан -варн")
+    lines.append("Пример: /роль право модератор +бан +список банов -варн")
     await ctx.reply("\n".join(lines))
 
 

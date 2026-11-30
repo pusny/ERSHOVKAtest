@@ -36,30 +36,30 @@ class SettingSpec:
 
 
 SPECS: dict[str, SettingSpec] = {s.key: s for s in [
-    SettingSpec("warn_threshold", "порог_варнов", "int", "сколько предупреждений до наказания",
+    SettingSpec("warn_threshold", "порог варнов", "int", "сколько предупреждений до наказания",
                 lambda c: c.warn_threshold, 1, 100),
-    SettingSpec("warn_action", "наказание_за_варны", "enum", "наказание при пороге: мут, бан или кик",
+    SettingSpec("warn_action", "наказание за варны", "enum", "наказание при пороге: мут, бан или кик",
                 lambda c: c.warn_action, choices=("mute", "ban", "kick")),
-    SettingSpec("warn_mute_minutes", "мут_за_варны", "int", "длительность мута за варны, мин",
+    SettingSpec("warn_mute_minutes", "мут за варны", "int", "длительность мута за варны, мин",
                 lambda c: c.warn_mute_minutes, 1, 525600),
-    SettingSpec("warn_reset_after_sanction", "сброс_варнов", "bool", "сбрасывать варны после наказания",
+    SettingSpec("warn_reset_after_sanction", "сброс варнов", "bool", "сбрасывать варны после наказания",
                 lambda c: c.warn_reset_after_sanction),
-    SettingSpec("default_mute_minutes", "мут_по_умолчанию", "int", "мут без указания срока, мин",
+    SettingSpec("default_mute_minutes", "мут по умолчанию", "int", "мут без указания срока, мин",
                 lambda c: c.default_mute_minutes, 1, 525600),
-    SettingSpec("online_window_minutes", "окно_онлайна", "int", "за сколько минут считать «онлайн»",
+    SettingSpec("online_window_minutes", "окно онлайна", "int", "за сколько минут считать «онлайн»",
                 lambda c: c.online_window_minutes, 1, 10080),
-    SettingSpec("page_size", "строк_на_странице", "int", "строк на странице списков",
+    SettingSpec("page_size", "строк на странице", "int", "строк на странице списков",
                 lambda c: c.page_size, 3, 50),
-    SettingSpec("top_limit", "размер_топа", "int", "сколько мест в топе", lambda c: c.top_limit, 3, 50),
-    SettingSpec("strict_access", "строгий_доступ", "bool", "команды только участникам с ролью",
+    SettingSpec("top_limit", "размер топа", "int", "сколько мест в топе", lambda c: c.top_limit, 3, 50),
+    SettingSpec("strict_access", "строгий доступ", "bool", "команды только участникам с ролью",
                 lambda c: c.strict_access),
-    SettingSpec("auto_member_role", "авто_роль", "bool", "выдавать роль «участник» при первом сообщении",
+    SettingSpec("auto_member_role", "авто роль", "bool", "выдавать роль «участник» при первом сообщении",
                 lambda c: c.auto_member_role),
-    SettingSpec("vk_admin_has_admin_role", "админы_вк", "bool", "админы ВК получают права администратора",
+    SettingSpec("vk_admin_has_admin_role", "админы вк", "bool", "админы ВК получают права администратора",
                 lambda c: c.vk_admin_has_admin_role),
-    SettingSpec("mailing_cooldown_seconds", "пауза_рассылки", "int", "пауза между рассылками, сек",
+    SettingSpec("mailing_cooldown_seconds", "пауза рассылки", "int", "пауза между рассылками, сек",
                 lambda c: c.mailing_cooldown_seconds, 0, 86400),
-    SettingSpec("reply_unknown", "ответ_на_неизвестные", "bool", "отвечать на неизвестные команды",
+    SettingSpec("reply_unknown", "ответ на неизвестные", "bool", "отвечать на неизвестные команды",
                 lambda c: True),
     SettingSpec("rules", "правила", "text", "правила беседы (/правила)", lambda c: "", max_length=3000),
     SettingSpec("welcome", "приветствие", "text", "приветствие новичков (пусто — выключено)",
@@ -74,7 +74,7 @@ def resolve_key(name: str) -> str | None:
     low = name.strip().lower()
     if low in SPECS:
         return low
-    return _RU_TO_KEY.get(low)
+    return _RU_TO_KEY.get(" ".join(low.replace("_", " ").split()))
 
 
 def parse_bool(raw: str) -> bool:

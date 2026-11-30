@@ -1,7 +1,8 @@
 """Администрирование беседы: /настройки, /команда, /закреп, /откреп, /скажи."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..core.context import Ctx
 from ..core.errors import UserError
@@ -14,7 +15,24 @@ if TYPE_CHECKING:
     from ..bot import Bot
 
 PROTECTED_COMMANDS = {"cmd", "settings", "help"}
-RESET_WORDS = {"reset", "сброс", "default", "стандарт", "по_умолчанию"}
+RESET_WORDS = {"reset", "сброс", "default", "стандарт", "по_умолчанию", "по умолчанию"}
+_WORD_RE = re.compile(r"\S+")
+
+
+def _longest(words: list[str], resolve: Callable[[str], Any], max_words: int = 4) -> tuple[Any, int]:
+    """Самое длинное название из первых слов: («порог варнов», 2). Нет — (None, 0)."""
+    for n in range(min(max_words, len(words)), 0, -1):
+        found = resolve(" ".join(words[:n]))
+        if found is not None:
+            return found, n
+    return None, 0
+
+
+def _text_after(text: str, n_words: int) -> str:
+    words = list(_WORD_RE.finditer(text))
+    if n_words <= 0 or n_words > len(words):
+        return text.strip() if n_words <= 0 else ""
+    return text[words[n_words - 1].end():].strip()
 
 
 async def cmd_settings(ctx: Ctx) -> None:
@@ -26,31 +44,30 @@ async def cmd_settings(ctx: Ctx) -> None:
             lines.append(f"• {spec.ru} = {display(spec, value)} — {spec.description}")
         lines.append("\nИзменить: /настройки <название> <значение>")
         lines.append("Сбросить: /настройки <название> сброс")
-        lines.append("Пример: /настройки порог_варнов 5")
+        lines.append("Пример: /настройки порог варнов 5")
         lines.append("Команды: /настройки команда <команда> вкл/выкл")
         await ctx.reply("\n".join(lines))
         return
 
     ctx.require("settings.edit")
-    name = ctx.args[0].lower()
 
-    if name in ("command", "команда"):
-        if len(ctx.args) != 3:
+    if ctx.args[0].lower() in ("command", "команда"):
+        if len(ctx.args) < 3:
             raise UserError("Использование: /настройки команда <команда> вкл/выкл")
-        await _toggle_command(ctx, ctx.args[1], parse_bool(ctx.args[2]))
+        await _toggle_command(ctx, " ".join(ctx.args[1:-1]), parse_bool(ctx.args[-1]))
         return
 
-    key = resolve_key(name)
+    key, used = _longest(ctx.args, resolve_key)
     if key is None:
-        raise UserError(f"Неизвестная настройка «{name}». Список: /настройки")
+        raise UserError(f"Неизвестная настройка «{' '.join(ctx.args[:3])}». Список: /настройки")
     spec = SPECS[key]
-    if len(ctx.args) < 2:
+    if len(ctx.args) <= used:
         value = await bot.settings.get(ctx.peer_id, key)
         await ctx.reply(f"{spec.ru} = {display(spec, value)}\n{spec.description}")
         return
 
     # Текстовые значения берём целиком, с переносами строк.
-    raw = ctx.args_text.split(None, 1)[1] if spec.kind == "text" else " ".join(ctx.args[1:])
+    raw = _text_after(ctx.args_text, used) if spec.kind == "text" else " ".join(ctx.args[used:])
     if raw.strip().lower() in RESET_WORDS:
         value = await bot.settings.reset(ctx.peer_id, key)
         await log(ctx, None, {"key": key, "op": "reset"})
@@ -113,18 +130,23 @@ async def cmd_cmd(ctx: Ctx) -> None:
         return
     if len(ctx.args) < 2:
         raise UserError(CMD_USAGE)
-    cmd = bot.registry.get(ctx.args[1])
+    # Название команды может быть из нескольких слов: «сетка вход».
+    words = ctx.args[1:]
+    if sub in ("cooldown", "кулдаун", "пауза") and len(words) >= 2:
+        words = words[:-1]
+    cmd, used = _longest(words, bot.registry.get, max_words=3)
     if cmd is None:
-        raise UserError(f"Команда «{ctx.args[1]}» не найдена.")
+        raise UserError(f"Команда «{' '.join(ctx.args[1:3])}» не найдена.")
+    rest = ctx.args[1 + used:]
 
     if sub in ("enable", "on", "вкл", "включить"):
         await _toggle_command(ctx, cmd.name, True)
     elif sub in ("disable", "off", "выкл", "отключить"):
         await _toggle_command(ctx, cmd.name, False)
     elif sub in ("perm", "право"):
-        if len(ctx.args) != 3:
+        if not rest:
             raise UserError("Использование: /команда право <команда> <право или стандарт>")
-        raw = ctx.args[2].lower()
+        raw = " ".join(rest).lower()
         if cmd.name in PROTECTED_COMMANDS:
             raise UserError(f"Право команды {cmd.primary} менять нельзя.")
         if cmd.permission.startswith("botowner."):
@@ -141,9 +163,9 @@ async def cmd_cmd(ctx: Ctx) -> None:
             await ctx.reply(f"Для {cmd.primary} теперь нужно право «{perm_code(node)}».")
         await log(ctx, None, {"command": cmd.name, "perm": node}, command="cmd.perm")
     elif sub in ("cooldown", "кулдаун", "пауза"):
-        if len(ctx.args) != 3:
+        if len(rest) != 1:
             raise UserError("Использование: /команда пауза <команда> <секунды или стандарт>")
-        raw = ctx.args[2].lower()
+        raw = rest[0].lower()
         if raw in RESET_WORDS:
             value = None
         elif raw.isdigit() and int(raw) <= 86400:
