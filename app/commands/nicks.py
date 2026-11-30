@@ -23,7 +23,7 @@ async def cmd_nick(ctx: Ctx) -> None:
     if not ctx.args:
         current = await bot.repo.get_nick(ctx.peer_id, target)
         who = "Ваш ник" if not other else f"Ник {await mention(ctx, target)}"
-        await ctx.reply(f"{who}: {current}" if current else f"{who} не установлен. Установить: /nick <ник>")
+        await ctx.reply(f"{who}: {current}" if current else f"{who} не установлен. Установить: /ник <ник>")
         return
     if len(ctx.args) > 1:
         raise UserError("Ник не должен содержать пробелов.")

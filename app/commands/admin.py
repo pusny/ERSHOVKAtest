@@ -1,61 +1,66 @@
-"""Администрирование беседы: /settings, /cmd, /pin, /unpin, /say."""
+"""Администрирование беседы: /настройки, /команда, /закреп, /откреп, /скажи."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from ..core.context import Ctx
 from ..core.errors import UserError
+from ..core.i18n import perm_code, perm_from_input
 from ..core.parsing import PERM_RE, safe_text
-from ..core.settings import SPECS, display, parse_bool
+from ..core.settings import SPECS, display, parse_bool, resolve_key
 from .common import command, log
 
 if TYPE_CHECKING:
     from ..bot import Bot
 
 PROTECTED_COMMANDS = {"cmd", "settings", "help"}
+RESET_WORDS = {"reset", "сброс", "default", "стандарт", "по_умолчанию"}
 
 
 async def cmd_settings(ctx: Ctx) -> None:
     bot = ctx.bot
     if not ctx.args:
-        lines = ["Настройки беседы (ключ — значение):"]
+        lines = ["Настройки беседы:"]
         for key, spec in SPECS.items():
             value = await bot.settings.get(ctx.peer_id, key)
-            lines.append(f"• {key} = {display(spec, value)} — {spec.description}")
-        lines.append("\nИзменить: /settings <ключ> <значение>; сбросить: /settings <ключ> reset")
-        lines.append("Команды: /settings command <команда> on|off")
+            lines.append(f"• {spec.ru} = {display(spec, value)} — {spec.description}")
+        lines.append("\nИзменить: /настройки <название> <значение>")
+        lines.append("Сбросить: /настройки <название> сброс")
+        lines.append("Пример: /настройки порог_варнов 5")
+        lines.append("Команды: /настройки команда <команда> вкл/выкл")
         await ctx.reply("\n".join(lines))
         return
 
     ctx.require("settings.edit")
-    key = ctx.args[0].lower()
+    name = ctx.args[0].lower()
 
-    if key in ("command", "команда"):
+    if name in ("command", "команда"):
         if len(ctx.args) != 3:
-            raise UserError("Использование: /settings command <команда> on|off")
+            raise UserError("Использование: /настройки команда <команда> вкл/выкл")
         await _toggle_command(ctx, ctx.args[1], parse_bool(ctx.args[2]))
         return
 
-    if key not in SPECS:
-        raise UserError(f"Неизвестная настройка «{key}». Список: /settings")
+    key = resolve_key(name)
+    if key is None:
+        raise UserError(f"Неизвестная настройка «{name}». Список: /настройки")
     spec = SPECS[key]
     if len(ctx.args) < 2:
         value = await bot.settings.get(ctx.peer_id, key)
-        await ctx.reply(f"{key} = {display(spec, value)}\n{spec.description}")
+        await ctx.reply(f"{spec.ru} = {display(spec, value)}\n{spec.description}")
         return
 
     # Текстовые значения берём целиком, с переносами строк.
     raw = ctx.args_text.split(None, 1)[1] if spec.kind == "text" else " ".join(ctx.args[1:])
-    if raw.strip().lower() in ("reset", "сброс", "default"):
+    if raw.strip().lower() in RESET_WORDS:
         value = await bot.settings.reset(ctx.peer_id, key)
         await log(ctx, None, {"key": key, "op": "reset"})
-        await ctx.reply(f"Настройка «{key}» сброшена: {display(spec, value)}")
+        await ctx.reply(f"Настройка «{spec.ru}» сброшена: {display(spec, value)}")
         return
     if spec.kind == "text":
         raw = safe_text(raw, spec.max_length)
     value = await bot.settings.set(ctx.peer_id, key, raw, ctx.user_id)
     await log(ctx, None, {"key": key, "value": str(value)[:200]})
-    await ctx.reply(f"Настройка «{key}» = {display(spec, value)}")
+    await ctx.reply(f"Настройка «{spec.ru}» = {display(spec, value)}")
 
 
 async def _toggle_command(ctx: Ctx, name: str, enabled: bool) -> None:
@@ -71,35 +76,39 @@ async def _toggle_command(ctx: Ctx, name: str, enabled: bool) -> None:
 
 CMD_USAGE = (
     "Использование:\n"
-    "/cmd list — настройки команд в беседе\n"
-    "/cmd enable|disable <команда>\n"
-    "/cmd perm <команда> <право|default> — сменить право доступа\n"
-    "/cmd cooldown <команда> <сек|default>\n"
-    "/cmd reset <команда> — сбросить все переопределения"
+    "/команда список — изменённые команды в беседе\n"
+    "/команда выкл <команда> — отключить команду\n"
+    "/команда вкл <команда> — включить команду\n"
+    "/команда право <команда> <право или стандарт> — какое право нужно для команды\n"
+    "/команда пауза <команда> <секунды или стандарт> — пауза между вызовами\n"
+    "/команда сброс <команда> — вернуть всё по умолчанию\n\n"
+    "Пример: /команда выкл топ\nСписок прав: /списокправ"
 )
 
 
 async def cmd_cmd(ctx: Ctx) -> None:
     bot = ctx.bot
     sub = ctx.args[0].lower() if ctx.args else ""
-    if sub in ("", "help"):
+    if sub in ("", "help", "помощь"):
         await ctx.reply(CMD_USAGE)
         return
     if sub in ("list", "список"):
         rows = await bot.repo.list_overrides(ctx.peer_id)
         if not rows:
-            await ctx.reply("Переопределений команд нет — действуют значения по умолчанию.")
+            await ctx.reply("Изменённых команд нет — всё работает по умолчанию.")
             return
-        lines = ["Переопределения команд:"]
+        lines = ["Изменённые команды:"]
         for r in rows:
             parts = []
             if r["enabled"] is not None:
-                parts.append("вкл" if r["enabled"] else "выкл")
+                parts.append("включена" if r["enabled"] else "отключена")
             if r["permission_node"]:
-                parts.append(f"право {r['permission_node']}")
+                parts.append(f"право «{perm_code(r['permission_node'])}»")
             if r["cooldown_seconds"] is not None:
-                parts.append(f"кулдаун {r['cooldown_seconds']} с")
-            lines.append(f"• /{r['command']}: {', '.join(parts) or '—'}")
+                parts.append(f"пауза {r['cooldown_seconds']} сек.")
+            known = bot.registry.commands.get(r["command"])
+            title = known.primary if known else "/" + r["command"]
+            lines.append(f"• {title}: {', '.join(parts) or '—'}")
         await ctx.reply("\n".join(lines))
         return
     if len(ctx.args) < 2:
@@ -114,34 +123,37 @@ async def cmd_cmd(ctx: Ctx) -> None:
         await _toggle_command(ctx, cmd.name, False)
     elif sub in ("perm", "право"):
         if len(ctx.args) != 3:
-            raise UserError("Использование: /cmd perm <команда> <право|default>")
-        node = ctx.args[2].lower()
+            raise UserError("Использование: /команда право <команда> <право или стандарт>")
+        raw = ctx.args[2].lower()
         if cmd.name in PROTECTED_COMMANDS:
             raise UserError(f"Право команды {cmd.primary} менять нельзя.")
         if cmd.permission.startswith("botowner."):
-            raise UserError("Права команд владельца бота не переопределяются.")
-        if node == "default":
+            raise UserError("Права команд владельца бота не меняются.")
+        if raw in RESET_WORDS:
+            node = None
             await bot.repo.set_override(ctx.peer_id, cmd.name, "permission_node", None, ctx.user_id)
-            await ctx.reply(f"Для {cmd.primary} восстановлено право по умолчанию: {cmd.permission}.")
+            await ctx.reply(f"Для {cmd.primary} восстановлено право по умолчанию: «{perm_code(cmd.permission)}».")
         else:
+            node = perm_from_input(raw)
             if not PERM_RE.match(node) or node.startswith("botowner.") or "*" in node:
-                raise UserError("Некорректное право.")
+                raise UserError("Неизвестное право. Список: /списокправ")
             await bot.repo.set_override(ctx.peer_id, cmd.name, "permission_node", node, ctx.user_id)
-            await ctx.reply(f"Для {cmd.primary} теперь требуется право «{node}».")
+            await ctx.reply(f"Для {cmd.primary} теперь нужно право «{perm_code(node)}».")
         await log(ctx, None, {"command": cmd.name, "perm": node}, command="cmd.perm")
-    elif sub in ("cooldown", "кулдаун"):
+    elif sub in ("cooldown", "кулдаун", "пауза"):
         if len(ctx.args) != 3:
-            raise UserError("Использование: /cmd cooldown <команда> <сек|default>")
+            raise UserError("Использование: /команда пауза <команда> <секунды или стандарт>")
         raw = ctx.args[2].lower()
-        if raw == "default":
+        if raw in RESET_WORDS:
             value = None
         elif raw.isdigit() and int(raw) <= 86400:
             value = int(raw)
         else:
-            raise UserError("Кулдаун — число секунд от 0 до 86400 или default.")
+            raise UserError("Пауза — число секунд от 0 до 86400 или «стандарт».")
         await bot.repo.set_override(ctx.peer_id, cmd.name, "cooldown_seconds", value, ctx.user_id)
         await log(ctx, None, {"command": cmd.name, "cooldown": value}, command="cmd.cooldown")
-        await ctx.reply(f"Кулдаун {cmd.primary}: {value if value is not None else 'по умолчанию'}.")
+        shown = f"{value} сек." if value is not None else "по умолчанию"
+        await ctx.reply(f"Пауза для {cmd.primary}: {shown}")
     elif sub in ("reset", "сброс"):
         await bot.repo.clear_override(ctx.peer_id, cmd.name)
         await log(ctx, None, {"command": cmd.name}, command="cmd.reset")
@@ -153,7 +165,7 @@ async def cmd_cmd(ctx: Ctx) -> None:
 async def cmd_pin(ctx: Ctx) -> None:
     reply = ctx.reply_message
     if not reply or not reply.get("conversation_message_id"):
-        raise UserError("Ответьте командой /pin на сообщение, которое нужно закрепить.")
+        raise UserError("Ответьте командой /закреп на сообщение, которое нужно закрепить.")
     await ctx.bot.vk.pin(ctx.peer_id, int(reply["conversation_message_id"]))
     await log(ctx, reply.get("from_id"), {"cmid": reply["conversation_message_id"]})
     await ctx.reply("Сообщение закреплено.")
@@ -168,7 +180,7 @@ async def cmd_unpin(ctx: Ctx) -> None:
 async def cmd_say(ctx: Ctx) -> None:
     text = ctx.args_text.strip()
     if not text:
-        raise UserError("Использование: /say <текст>")
+        raise UserError("Использование: /скажи <текст>")
     await log(ctx, None, {"text": text[:200]})
     await ctx.reply(safe_text(text))
 
@@ -176,10 +188,10 @@ async def cmd_say(ctx: Ctx) -> None:
 def register(bot: "Bot") -> None:
     adm = {"category": "admin"}
     command(bot, "settings", ("settings", "настройки", "сеттингс"), "settings.view", cmd_settings,
-            "настройки беседы; изменение: <ключ> <значение>", "[ключ] [значение]",
+            "настройки беседы", "[название] [значение]",
             extra_perms=("settings.edit",), **adm)
     command(bot, "cmd", ("cmd", "команда"), "cmd.manage", cmd_cmd,
-            "включение/отключение и права команд", "enable|disable|perm|cooldown|reset <команда>", **adm)
+            "включить, отключить или настроить команду", "вкл/выкл/право/пауза/сброс <команда>", **adm)
     command(bot, "pin", ("pin", "закреп", "пин"), "pin.use", cmd_pin, "закрепить сообщение (ответом)",
             needs_bot_admin=True, **adm)
     command(bot, "unpin", ("unpin", "откреп", "анпин"), "pin.use", cmd_unpin, "открепить сообщение",

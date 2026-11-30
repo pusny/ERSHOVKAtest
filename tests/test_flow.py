@@ -62,7 +62,7 @@ def test_roles_hierarchy_and_warn_sanction(bot):
     grant_admin(bot)
     run(bot, message("привет", from_id=MEMBER))
     run(bot, message("/role 30 moderator", from_id=INVITER))
-    assert "получает роль «moderator»" in bot.vk.last()
+    assert "получает роль «модератор»" in bot.vk.last()
     # модератор не может модерировать владельца
     run(bot, message("/warn 10", from_id=MOD))
     assert "выше или равной" in bot.vk.last()
@@ -172,7 +172,38 @@ def test_help_has_no_vk_link_markup(bot):
         assert not re.search(r"\[[^\]]*\|[^\]]*\]", cmd.usage + cmd.description), cmd.name
     invite_bot(bot)
     run(bot, message("/help", from_id=INVITER))
-    assert "[messages/warns/mutes/kicks/bans]" in bot.vk.last()
+    assert "[сообщения/варны/муты/кики/баны]" in bot.vk.last()
+
+
+def test_interface_is_russian(bot):
+    import re
+
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("/хелп", from_id=INVITER))
+    help_text = bot.vk.last()
+    assert not re.search(r"^/[a-z]", help_text, re.M), "в справке не должно быть английских команд"
+    run(bot, message("/роли", from_id=INVITER))
+    roles_text = bot.vk.last()
+    assert "Администратор" in roles_text and "Модератор" in roles_text
+    assert "moderation." not in roles_text and "admin" not in roles_text
+    assert "кик" in roles_text and "Права: все" in roles_text
+    # русский ввод ролей и прав
+    run(bot, message("/роль 30 модератор", from_id=INVITER))
+    assert "получает роль «модератор»" in bot.vk.last()
+    run(bot, message("/роль право модератор +бан -варн", from_id=INVITER))
+    assert "Добавлены: бан" in bot.vk.last() and "Удалены: варн" in bot.vk.last()
+    # русские настройки
+    run(bot, message("/настройки наказание_за_варны бан", from_id=INVITER))
+    assert "«наказание_за_варны» = бан" in bot.vk.last()
+    run(bot, message("/настройки", from_id=INVITER))
+    assert "порог_варнов" in bot.vk.last() and "warn_threshold" not in bot.vk.last()
+    run(bot, message("/команда выкл топ", from_id=INVITER))
+    assert "Команда /топ отключена" in bot.vk.last()
+    run(bot, message("/кик 10", from_id=MEMBER))
+    assert "требуется право «кик»" in bot.vk.last()
+    run(bot, message("/списокправ", from_id=INVITER))
+    assert "кик — исключение участников" in bot.vk.last()
 
 
 def test_private_messages_denied_for_regular_users(bot):

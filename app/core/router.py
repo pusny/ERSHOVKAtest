@@ -9,6 +9,7 @@ from ..vk.adapter import chat_id_of
 from . import sanctions
 from .context import Ctx
 from .errors import UserError
+from .i18n import perm_code
 from .parsing import safe_text, strip_bot_mention
 from .services import payload_of
 
@@ -25,7 +26,7 @@ GREETING = (
 
 DM_DENIED = (
     "У вас недостаточно прав для использования бота в личных сообщениях.\n"
-    "Бот работает в беседах: добавьте сообщество в беседу и используйте команды там (/help)."
+    "Бот работает в беседах: добавьте сообщество в беседу и используйте команды там (/хелп)."
 )
 DM_REPLY_COOLDOWN = 30
 
@@ -207,7 +208,7 @@ class Router:
         if match is None:
             if ctx.is_chat and not await bot.settings.get(ctx.peer_id, "reply_unknown"):
                 return
-            await ctx.reply("Неизвестная команда. Список доступных команд: /help")
+            await ctx.reply("Неизвестная команда. Список доступных команд: /хелп")
             return
 
         cmd = match.command
@@ -224,7 +225,7 @@ class Router:
 
         ctx.access = await bot.access.compute(ctx.conv_id, ctx.user_id)
         if not ctx.access.can(eff.permission):
-            await ctx.reply(f"Недостаточно прав для {cmd.primary}: требуется право «{eff.permission}».")
+            await ctx.reply(f"Недостаточно прав для {cmd.primary}: требуется право «{perm_code(eff.permission)}».")
             await bot.repo.log_action(ctx.conv_id, ctx.user_id, None, cmd.name, ctx.args_text[:200], "denied")
             return
 

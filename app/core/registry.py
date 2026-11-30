@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 Handler = Callable[["Ctx"], Awaitable[None]]
 
 _WORD_RE = re.compile(r"\S+")
+_CYRILLIC_RE = re.compile(r"[а-яё]", re.IGNORECASE)
 
 
 @dataclass
@@ -30,8 +31,14 @@ class Command:
     extra_perms: tuple[str, ...] = field(default_factory=tuple)
 
     @property
+    def ru_aliases(self) -> list[str]:
+        return [a for a in self.aliases if _CYRILLIC_RE.search(a)]
+
+    @property
     def primary(self) -> str:
-        return "/" + self.aliases[0]
+        """Основное имя для показа — первый русский алиас."""
+        ru = self.ru_aliases
+        return "/" + (ru[0] if ru else self.aliases[0])
 
 
 @dataclass

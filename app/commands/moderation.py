@@ -110,7 +110,7 @@ async def cmd_unwarn(ctx: Ctx) -> None:
         raise UserError("У пользователя нет активных предупреждений.")
     if ctx.args:
         if not ctx.args[0].isdigit():
-            raise UserError("Укажите номер предупреждения (см. /warnlist) или ничего — снимется последнее.")
+            raise UserError("Укажите номер предупреждения (см. /варны) или ничего — снимется последнее.")
         index = int(ctx.args[0])
         if not 1 <= index <= len(warnings):
             raise UserError(f"Нет предупреждения №{index}. Активных: {len(warnings)}.")
@@ -191,7 +191,7 @@ def register(bot: "Bot") -> None:
     mod = {"category": "mod"}
     command(bot, "kick", ("kick", "кик"), "moderation.kick", cmd_kick, "исключить", "<цель> [причина]",
             needs_bot_admin=True, **mod)
-    command(bot, "mute", ("mute", "мут"), "moderation.mute", cmd_mute, "замутить", "<цель> [10m/1h/1d] [причина]",
+    command(bot, "mute", ("mute", "мут"), "moderation.mute", cmd_mute, "замутить", "<цель> [10мин/1ч/1д/1нед] [причина]",
             needs_bot_admin=True, **mod)
     command(bot, "unmute", ("unmute", "размут", "унмут"), "moderation.unmute", cmd_unmute, "снять мут", "<цель>", **mod)
     command(bot, "mutlist", ("mutlist", "муты", "мутлист", "mutelist"), "moderation.mutlist", cmd_mutlist,
@@ -204,7 +204,7 @@ def register(bot: "Bot") -> None:
     command(bot, "ban", ("ban", "бан"), "moderation.ban", cmd_ban, "бан (кик + чёрный список)", "<цель> [причина]",
             needs_bot_admin=True, **mod)
     command(bot, "unban", ("unban", "разбан", "унбан"), "moderation.unban", cmd_unban, "разбан", "<цель>", **mod)
-    command(bot, "banlist", ("banlist", "бан-инфо", "банлист"), "moderation.banlist", cmd_banlist,
+    command(bot, "banlist", ("banlist", "банлист", "бан-инфо"), "moderation.banlist", cmd_banlist,
             "список забаненных", cooldown=3, **mod)
     bot.pager.register("mutlist", "moderation.mutlist", render_mutlist)
     bot.pager.register("warnlist", "moderation.warnlist", render_warnlist)

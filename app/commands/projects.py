@@ -22,7 +22,7 @@ async def cmd_project(ctx: Ctx) -> None:
     if not args:
         projects = await bot.repo.list_projects(ctx.peer_id)
         if not projects:
-            await ctx.reply("Ссылки проектов ещё не добавлены. Добавить: /project <название> <ссылка>")
+            await ctx.reply("Ссылки проектов ещё не добавлены. Добавить: /проект <название> <ссылка>")
             return
         lines = ["Проекты:"] + [f"• {p['key']} — {p['url']}" for p in projects]
         rows = [[link(p["key"], p["url"])] for p in projects[:MAX_BUTTONS]]
@@ -42,7 +42,7 @@ async def cmd_project(ctx: Ctx) -> None:
 
     ctx.require("project.manage")
     if len(args) > 2:
-        raise UserError("Использование: /project <название> <ссылка> или /project <название> -")
+        raise UserError("Использование: /проект <название> <ссылка> или /проект <название> -")
 
     if args[1] == "-":
         if not await bot.repo.delete_project(ctx.peer_id, key):

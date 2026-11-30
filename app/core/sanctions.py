@@ -28,7 +28,7 @@ async def kick(bot: "Bot", peer_id: int, user_id: int, actor_id: int | None, rea
             await bot.repo.set_member_in_chat(peer_id, user_id, False)
             return False
         if exc.code in (15, 945, 925):
-            raise UserError("VK не позволяет исключить этого пользователя (возможно, это администратор беседы).") from exc
+            raise UserError("ВКонтакте не позволяет исключить этого пользователя (возможно, это администратор беседы).") from exc
         raise
     await bot.repo.set_member_in_chat(peer_id, user_id, False)
     if record:

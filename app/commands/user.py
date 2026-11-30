@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from ..core import sanctions
 from ..core.context import Ctx
 from ..core.errors import UserError
+from ..core.i18n import role_title
 from ..core.parsing import safe_text
 from ..repo import now
 from .common import command, dt, log, mention
@@ -38,7 +39,7 @@ async def cmd_help(ctx: Ctx) -> None:
         eff = await bot.effective_command(cmd, ctx.conv_id)
         if not eff.enabled or not ctx.can(eff.permission):
             continue
-        aliases = ", ".join("/" + a for a in cmd.aliases[1:3])
+        aliases = ", ".join("/" + a for a in cmd.ru_aliases[1:3])
         line = f"{cmd.primary}"
         if cmd.usage:
             line += f" {cmd.usage}"
@@ -68,7 +69,7 @@ async def cmd_stats(ctx: Ctx) -> None:
     user = await repo.get_user(target)
     member = await repo.member(peer, target)
     nick = await repo.get_nick(peer, target)
-    roles = [r["name"] for r in await repo.user_roles(peer, target)]
+    roles = [role_title(r["name"]) for r in await repo.user_roles(peer, target)]
     mute_row = await repo.active_mute(peer, target)
     ban_row = await repo.active_ban(peer, target)
     lines = [
@@ -93,7 +94,7 @@ async def cmd_top(ctx: Ctx) -> None:
     bot = ctx.bot
     arg = ctx.args[0].lower() if ctx.args else "messages"
     if arg not in TOP_TYPES:
-        raise UserError("Тип топа: messages, warns, mutes, kicks, bans (или сообщения, варны, муты, кики, баны).")
+        raise UserError("Тип топа: сообщения, варны, муты, кики или баны. Например: /топ варны")
     kind, title = TOP_TYPES[arg]
     limit = await ctx.setting("top_limit")
     if kind == "messages":
@@ -140,7 +141,7 @@ async def render_search(bot: "Bot", peer_id: int, viewer: int, arg: str, offset:
 async def cmd_search(ctx: Ctx) -> None:
     query = ctx.args_text.strip()
     if len(query) < 2:
-        raise UserError("Укажите запрос от 2 символов: /search <ник или имя>")
+        raise UserError("Укажите запрос от 2 символов: /поиск <ник или имя>")
     query = query[:40]
     await ctx.bot.pager.send(ctx, "search", query)
 
@@ -151,13 +152,13 @@ async def cmd_q(ctx: Ctx) -> None:
     if not await sanctions.kick(bot, ctx.peer_id, ctx.user_id, ctx.user_id, "самостоятельный выход", record=False):
         raise UserError("Вас уже нет в беседе.")
     await log(ctx, ctx.user_id)
-    await ctx.reply(f"{name} покинул(а) беседу по команде /q.")
+    await ctx.reply(f"{name} покинул(а) беседу по команде /выход.")
 
 
 async def cmd_rules(ctx: Ctx) -> None:
     rules = await ctx.setting("rules")
     if not rules:
-        await ctx.reply("Правила беседы ещё не заданы. Администратор может задать их: /settings rules <текст>")
+        await ctx.reply("Правила беседы ещё не заданы. Администратор может задать их: /настройки правила <текст>")
         return
     await ctx.reply("Правила беседы:\n\n" + safe_text(rules))
 
@@ -166,7 +167,7 @@ async def cmd_report(ctx: Ctx) -> None:
     bot = ctx.bot
     reply = ctx.reply_message
     if not reply or not reply.get("from_id"):
-        raise UserError("Ответьте командой /report на сообщение, на которое хотите пожаловаться.")
+        raise UserError("Ответьте командой /жалоба на сообщение, на которое хотите пожаловаться.")
     target = int(reply["from_id"])
     reason = safe_text(ctx.args_text, 300) if ctx.args_text else "без причины"
     staff = {r["user_id"] for r in await bot.repo.role_holders(ctx.peer_id, 50)}
@@ -194,7 +195,7 @@ def register(bot: "Bot") -> None:
     command(bot, "stats", ("stats", "инфо", "стата", "статистика"), "stats.self", cmd_stats,
             "статистика своя или участника", "[цель]", cooldown=3, extra_perms=("stats.other",))
     command(bot, "top", ("top", "топ"), "top.view", cmd_top,
-            "топ беседы", "[messages/warns/mutes/kicks/bans]", cooldown=5)
+            "топ беседы", "[сообщения/варны/муты/кики/баны]", cooldown=5)
     command(bot, "online", ("online", "онлайн"), "online.view", cmd_online,
             "кто был активен недавно", cooldown=5)
     command(bot, "search", ("search", "поиск"), "search.use", cmd_search,

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..core.context import Ctx
 from ..core.errors import UserError
+from ..core.i18n import status_title
 from ..core.parsing import NETWORK_NAME_RE, safe_text
 from ..repo import now
 from ..vk import VKAPIError
@@ -17,13 +18,13 @@ if TYPE_CHECKING:
 
 GLOBAL_USAGE = (
     "Глобальные сетки:\n"
-    "/+global <название> — создать сетку\n"
-    "/-global <название> — удалить сетку\n"
-    "/global join <название> — подключить беседу\n"
-    "/global leave — отключить беседу\n"
-    "/global list — список сеток\n"
-    "/global info [название] — информация о сетке\n"
-    "/mailing <текст> — рассылка по беседам сетки"
+    "/+глобал <название> — создать сетку\n"
+    "/-глобал <название> — удалить сетку\n"
+    "/сетка вход <название> — подключить беседу\n"
+    "/сетка выход — отключить беседу\n"
+    "/сетка список — список сеток\n"
+    "/сетка инфо [название] — информация о сетке\n"
+    "/рассылка <текст> — рассылка по беседам сетки"
 )
 
 
@@ -58,7 +59,7 @@ async def cmd_create(ctx: Ctx) -> None:
     except sqlite3.IntegrityError as exc:
         raise UserError(f"Сетка «{name}» уже существует.") from exc
     await log(ctx, None, {"network": name})
-    await ctx.reply(f"Сетка «{name}» создана, вы её владелец.\nПодключить эту беседу: /global join {name}")
+    await ctx.reply(f"Сетка «{name}» создана, вы её владелец.\nПодключить эту беседу: /сетка вход {name}")
 
 
 async def cmd_delete(ctx: Ctx) -> None:
@@ -91,7 +92,7 @@ async def cmd_join(ctx: Ctx) -> None:
     if current is not None:
         if current["id"] == network["id"]:
             raise UserError(f"Беседа уже подключена к сетке «{network['name']}».")
-        raise UserError(f"Беседа уже в сетке «{current['name']}». Сначала: /global leave")
+        raise UserError(f"Беседа уже в сетке «{current['name']}». Сначала: /сетка выход")
     if not _is_network_owner(ctx, network):
         raise UserError("Подключать беседы к сетке может только её владелец (или владелец бота).")
     try:
@@ -114,7 +115,7 @@ async def cmd_leave(ctx: Ctx) -> None:
 async def cmd_list(ctx: Ctx) -> None:
     networks = await ctx.bot.repo.list_networks()
     if not networks:
-        await ctx.reply("Сеток пока нет. Создать: /+global <название>")
+        await ctx.reply("Сеток пока нет. Создать: /+глобал <название>")
         return
     owners = await ctx.bot.users.mentions(ctx.conv_id, [n["owner_user_id"] for n in networks])
     lines = ["Глобальные сетки:"] + [
@@ -130,7 +131,7 @@ async def cmd_info(ctx: Ctx) -> None:
     else:
         network = await bot.repo.network_of(ctx.peer_id)
         if network is None:
-            raise UserError("Беседа не в сетке. Укажите название: /global info <название>")
+            raise UserError("Беседа не в сетке. Укажите название: /сетка инфо <название>")
     convs = await bot.repo.network_conversations(network["id"])
     lines = [
         f"Сетка «{network['name']}»",
@@ -139,7 +140,7 @@ async def cmd_info(ctx: Ctx) -> None:
         f"Бесед: {len(convs)}",
     ]
     for c in convs:
-        status = "" if c["status"] == "active" else f" [{c['status']}]"
+        status = "" if c["status"] == "active" else f" [{status_title(c['status'])}]"
         lines.append(f"• {c['title'] or 'Без названия'} (ID {c['id']}){status}")
     await ctx.reply("\n".join(lines))
 
@@ -153,7 +154,7 @@ async def cmd_mailing(ctx: Ctx) -> None:
     if not text and ctx.reply_message:
         text = (ctx.reply_message.get("text") or "").strip()
     if not text:
-        raise UserError("Использование: /mailing <текст> или ответом на сообщение.")
+        raise UserError("Использование: /рассылка <текст> или ответом на сообщение.")
 
     cooldown = await ctx.setting("mailing_cooldown_seconds")
     state_key = f"mailing_last:{ctx.peer_id}"
@@ -186,19 +187,19 @@ async def cmd_mailing(ctx: Ctx) -> None:
 
 def register(bot: "Bot") -> None:
     adm = {"category": "admin"}
-    command(bot, "global", ("global", "глобал", "сетка"), "global.list", cmd_global_help, "справка по сеткам", scope="any")
+    command(bot, "global", ("global", "сетка", "глобал"), "global.list", cmd_global_help, "справка по сеткам", scope="any")
     command(bot, "+global", ("+global", "+глобал", "создатьсетку"), "global.create", cmd_create,
             "создать сетку", "<название>", **adm)
     command(bot, "-global", ("-global", "-глобал", "удалитьсетку"), "global.delete", cmd_delete,
             "удалить сетку", "<название>", **adm)
-    command(bot, "global.join", ("global join", "глобал вход", "сетка вход"), "global.join", cmd_join,
+    command(bot, "global.join", ("global join", "сетка вход", "глобал вход"), "global.join", cmd_join,
             "подключить беседу к сетке", "<название>", **adm)
-    command(bot, "global.leave", ("global leave", "глобал выход", "сетка выход"), "global.leave", cmd_leave,
+    command(bot, "global.leave", ("global leave", "сетка выход", "глобал выход"), "global.leave", cmd_leave,
             "отключить беседу от сетки", **adm)
-    command(bot, "global.list", ("global list", "глобал список", "сетка список"), "global.list", cmd_list,
+    command(bot, "global.list", ("global list", "сетка список", "глобал список"), "global.list", cmd_list,
             "список сеток", scope="any", cooldown=3)
-    command(bot, "global.info", ("global info", "глобал инфо", "сетка инфо"), "global.info", cmd_info,
+    command(bot, "global.info", ("global info", "сетка инфо", "глобал инфо"), "global.info", cmd_info,
             "информация о сетке", "[название]", cooldown=3)
-    command(bot, "mailing", ("mailing", "зов", "рассылка"), "mailing.use", cmd_mailing,
+    command(bot, "mailing", ("mailing", "рассылка", "зов"), "mailing.use", cmd_mailing,
             "рассылка по беседам сетки", "<текст>", **adm)
     bot.confirm.register("global.delete", "global.delete", confirm_delete)

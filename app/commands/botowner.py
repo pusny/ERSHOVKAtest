@@ -20,10 +20,10 @@ def _peer_arg(ctx: Ctx) -> int:
     if not ctx.args:
         if ctx.is_chat:
             return ctx.peer_id
-        raise UserError("Укажите ID беседы (chat_id или peer_id).")
+        raise UserError("Укажите номер беседы (из списка /беседы).")
     raw = ctx.args[0].lstrip("#")
     if not raw.isdigit():
-        raise UserError("ID беседы — число (chat_id или peer_id).")
+        raise UserError("Номер беседы — число (из списка /беседы).")
     value = int(raw)
     return value if value > PEER_OFFSET else PEER_OFFSET + value
 
@@ -35,7 +35,7 @@ async def render_conversations(bot: "Bot", peer_id: int, viewer: int, arg: str, 
     for r in rows:
         admin = "админ" if r["bot_is_admin"] else "без прав"
         lines.append(
-            f"• {r['id']} (chat {r['vk_chat_id']}) — {r['title'] or 'без названия'} — "
+            f"• {r['vk_chat_id']} — {r['title'] or 'без названия'} — "
             f"{STATUS_TITLES.get(r['status'], r['status'])}, {admin}"
         )
     return f"Беседы бота ({total}):", lines, total
@@ -71,7 +71,7 @@ async def cmd_sync(ctx: Ctx) -> None:
     await log(ctx, None, {"updated": updated, "total": total})
     text = f"Синхронизация названий: обновлено {updated} из {total}."
     if missing:
-        text += f"\nVK не вернул данные по {len(missing)} беседам: {', '.join(map(str, missing[:20]))}"
+        text += f"\nВКонтакте не вернул данные по {len(missing)} беседам: {', '.join(map(str, missing[:20]))}"
     await ctx.reply(text)
 
 

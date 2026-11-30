@@ -1,4 +1,8 @@
-"""Настройки беседы: белый список ключей, типизация и валидация."""
+"""Настройки беседы: белый список ключей, типизация и валидация.
+
+В базе ключи хранятся на английском (warn_threshold), пользователь видит и вводит
+русские названия (порог_варнов). Английские ключи тоже принимаются.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,13 +14,18 @@ from .errors import UserError
 if TYPE_CHECKING:
     from ..bot import Bot
 
-_TRUE = {"1", "true", "yes", "on", "да", "вкл", "+"}
-_FALSE = {"0", "false", "no", "off", "нет", "выкл", "-"}
+_TRUE = {"1", "true", "yes", "on", "да", "вкл", "включить", "+"}
+_FALSE = {"0", "false", "no", "off", "нет", "выкл", "выключить", "-"}
+
+# Значения санкции: внутреннее -> русское.
+ENUM_RU = {"mute": "мут", "ban": "бан", "kick": "кик"}
+_ENUM_FROM_RU = {v: k for k, v in ENUM_RU.items()}
 
 
 @dataclass(frozen=True)
 class SettingSpec:
     key: str
+    ru: str
     kind: str  # int | bool | enum | text
     description: str
     default: Callable[[Config], Any]
@@ -27,22 +36,45 @@ class SettingSpec:
 
 
 SPECS: dict[str, SettingSpec] = {s.key: s for s in [
-    SettingSpec("warn_threshold", "int", "Сколько варнов до санкции", lambda c: c.warn_threshold, 1, 100),
-    SettingSpec("warn_action", "enum", "Санкция при пороге варнов", lambda c: c.warn_action, choices=("mute", "ban", "kick")),
-    SettingSpec("warn_mute_minutes", "int", "Длительность мута за варны, мин", lambda c: c.warn_mute_minutes, 1, 525600),
-    SettingSpec("warn_reset_after_sanction", "bool", "Сбрасывать варны после санкции", lambda c: c.warn_reset_after_sanction),
-    SettingSpec("default_mute_minutes", "int", "Мут по умолчанию, мин", lambda c: c.default_mute_minutes, 1, 525600),
-    SettingSpec("online_window_minutes", "int", "Окно «онлайна», мин", lambda c: c.online_window_minutes, 1, 10080),
-    SettingSpec("page_size", "int", "Строк на странице списков", lambda c: c.page_size, 3, 50),
-    SettingSpec("top_limit", "int", "Размер топа", lambda c: c.top_limit, 3, 50),
-    SettingSpec("strict_access", "bool", "Команды только с явной ролью", lambda c: c.strict_access),
-    SettingSpec("auto_member_role", "bool", "Выдавать роль member при первом сообщении", lambda c: c.auto_member_role),
-    SettingSpec("vk_admin_has_admin_role", "bool", "VK-админы получают роль admin", lambda c: c.vk_admin_has_admin_role),
-    SettingSpec("mailing_cooldown_seconds", "int", "Кулдаун рассылки, сек", lambda c: c.mailing_cooldown_seconds, 0, 86400),
-    SettingSpec("reply_unknown", "bool", "Отвечать на неизвестные команды", lambda c: True),
-    SettingSpec("rules", "text", "Правила беседы (/rules)", lambda c: "", max_length=3000),
-    SettingSpec("welcome", "text", "Приветствие новых участников (пусто — выкл.)", lambda c: "", max_length=1000),
+    SettingSpec("warn_threshold", "порог_варнов", "int", "сколько предупреждений до наказания",
+                lambda c: c.warn_threshold, 1, 100),
+    SettingSpec("warn_action", "наказание_за_варны", "enum", "наказание при пороге: мут, бан или кик",
+                lambda c: c.warn_action, choices=("mute", "ban", "kick")),
+    SettingSpec("warn_mute_minutes", "мут_за_варны", "int", "длительность мута за варны, мин",
+                lambda c: c.warn_mute_minutes, 1, 525600),
+    SettingSpec("warn_reset_after_sanction", "сброс_варнов", "bool", "сбрасывать варны после наказания",
+                lambda c: c.warn_reset_after_sanction),
+    SettingSpec("default_mute_minutes", "мут_по_умолчанию", "int", "мут без указания срока, мин",
+                lambda c: c.default_mute_minutes, 1, 525600),
+    SettingSpec("online_window_minutes", "окно_онлайна", "int", "за сколько минут считать «онлайн»",
+                lambda c: c.online_window_minutes, 1, 10080),
+    SettingSpec("page_size", "строк_на_странице", "int", "строк на странице списков",
+                lambda c: c.page_size, 3, 50),
+    SettingSpec("top_limit", "размер_топа", "int", "сколько мест в топе", lambda c: c.top_limit, 3, 50),
+    SettingSpec("strict_access", "строгий_доступ", "bool", "команды только участникам с ролью",
+                lambda c: c.strict_access),
+    SettingSpec("auto_member_role", "авто_роль", "bool", "выдавать роль «участник» при первом сообщении",
+                lambda c: c.auto_member_role),
+    SettingSpec("vk_admin_has_admin_role", "админы_вк", "bool", "админы ВК получают права администратора",
+                lambda c: c.vk_admin_has_admin_role),
+    SettingSpec("mailing_cooldown_seconds", "пауза_рассылки", "int", "пауза между рассылками, сек",
+                lambda c: c.mailing_cooldown_seconds, 0, 86400),
+    SettingSpec("reply_unknown", "ответ_на_неизвестные", "bool", "отвечать на неизвестные команды",
+                lambda c: True),
+    SettingSpec("rules", "правила", "text", "правила беседы (/правила)", lambda c: "", max_length=3000),
+    SettingSpec("welcome", "приветствие", "text", "приветствие новичков (пусто — выключено)",
+                lambda c: "", max_length=1000),
 ]}
+
+_RU_TO_KEY = {s.ru: s.key for s in SPECS.values()}
+
+
+def resolve_key(name: str) -> str | None:
+    """Русское или английское название настройки -> внутренний ключ."""
+    low = name.strip().lower()
+    if low in SPECS:
+        return low
+    return _RU_TO_KEY.get(low)
 
 
 def parse_bool(raw: str) -> bool:
@@ -51,7 +83,7 @@ def parse_bool(raw: str) -> bool:
         return True
     if low in _FALSE:
         return False
-    raise UserError("Ожидается on/off (да/нет).")
+    raise UserError("Ожидается вкл или выкл (да/нет).")
 
 
 def parse_value(spec: SettingSpec, raw: str) -> Any:
@@ -60,21 +92,22 @@ def parse_value(spec: SettingSpec, raw: str) -> Any:
         try:
             value = int(raw)
         except ValueError as exc:
-            raise UserError(f"«{spec.key}» — целое число.") from exc
+            raise UserError(f"«{spec.ru}» — целое число.") from exc
         if spec.minimum is not None and value < spec.minimum:
-            raise UserError(f"«{spec.key}»: минимум {spec.minimum}.")
+            raise UserError(f"«{spec.ru}»: минимум {spec.minimum}.")
         if spec.maximum is not None and value > spec.maximum:
-            raise UserError(f"«{spec.key}»: максимум {spec.maximum}.")
+            raise UserError(f"«{spec.ru}»: максимум {spec.maximum}.")
         return value
     if spec.kind == "bool":
         return parse_bool(raw)
     if spec.kind == "enum":
         low = raw.lower()
+        low = _ENUM_FROM_RU.get(low, low)
         if low not in spec.choices:
-            raise UserError(f"«{spec.key}»: допустимо {', '.join(spec.choices)}.")
+            raise UserError(f"«{spec.ru}»: допустимо {', '.join(ENUM_RU.get(c, c) for c in spec.choices)}.")
         return low
     if len(raw) > spec.max_length:
-        raise UserError(f"«{spec.key}»: максимум {spec.max_length} символов.")
+        raise UserError(f"«{spec.ru}»: максимум {spec.max_length} символов.")
     return raw
 
 
@@ -98,6 +131,8 @@ def deserialize(spec: SettingSpec, raw: str) -> Any:
 def display(spec: SettingSpec, value: Any) -> str:
     if spec.kind == "bool":
         return "вкл" if value else "выкл"
+    if spec.kind == "enum":
+        return ENUM_RU.get(str(value), str(value))
     if spec.kind == "text":
         if not value:
             return "(не задано)"
@@ -124,20 +159,22 @@ class SettingsService:
         return value
 
     async def set(self, peer_id: int, key: str, raw: str, by: int) -> Any:
-        spec = SPECS.get(key)
-        if spec is None:
-            raise UserError(f"Неизвестная настройка «{key}». Список: /settings")
+        resolved = resolve_key(key)
+        if resolved is None:
+            raise UserError(f"Неизвестная настройка «{key}». Список: /настройки")
+        spec = SPECS[resolved]
         value = parse_value(spec, raw)
-        await self.bot.repo.set_setting(peer_id, key, serialize(spec, value), by)
-        self._cache[(peer_id, key)] = value
+        await self.bot.repo.set_setting(peer_id, resolved, serialize(spec, value), by)
+        self._cache[(peer_id, resolved)] = value
         return value
 
     async def reset(self, peer_id: int, key: str) -> Any:
-        if key not in SPECS:
+        resolved = resolve_key(key)
+        if resolved is None:
             raise UserError(f"Неизвестная настройка «{key}».")
-        await self.bot.repo.delete_setting(peer_id, key)
-        self._cache.pop((peer_id, key), None)
-        return await self.get(peer_id, key)
+        await self.bot.repo.delete_setting(peer_id, resolved)
+        self._cache.pop((peer_id, resolved), None)
+        return await self.get(peer_id, resolved)
 
     def invalidate(self, peer_id: int) -> None:
         for k in [k for k in self._cache if k[0] == peer_id]:

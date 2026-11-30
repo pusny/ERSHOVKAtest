@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..vk import PEER_OFFSET
 from .errors import UserError
+from .i18n import perm_code
 from .parsing import MENTION_RE, parse_user_ref
 from .permissions import Access
 
@@ -61,7 +62,7 @@ class Ctx:
 
     def require(self, node: str) -> None:
         if not self.can(node):
-            raise UserError(f"Недостаточно прав: требуется право «{node}».")
+            raise UserError(f"Недостаточно прав: требуется право «{perm_code(node)}».")
 
     def rest(self, start: int = 0) -> str:
         """Оставшиеся аргументы одной строкой."""
