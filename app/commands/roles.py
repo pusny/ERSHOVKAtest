@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from ..core.context import Ctx
 from ..core.errors import UserError
 from ..core.i18n import (
-    PERMISSIONS, ROLE_ALIASES, perm_code, perm_codes, perm_from_input, role_from_input, role_title,
+    PERMISSIONS, ROLE_ALIASES, perm_code, perm_codes, perm_from_input, role_button, role_from_input, role_title,
 )
 from ..core.parsing import PERM_RE, ROLE_NAME_RE, safe_text
 from ..core.permissions import ALL_KNOWN_NODES, DEFAULT_CUSTOM_PRIORITY, SYSTEM_ROLES
@@ -31,8 +31,9 @@ USAGE = (
     "/роль удалить <имя> — удалить роль\n"
     "/роль право <роль> +<право> -<право> … — изменить права роли\n"
     "/роль приоритет <роль> <число> — уровень роли\n"
-    "/роль сброс <системная роль> — вернуть права по умолчанию\n\n"
-    "Системные роли: владелец, администратор, модератор, участник.\n"
+    "/роль сброс <системная роль> — вернуть права и уровень по умолчанию\n\n"
+    "Уровни: ЗГА, ГА, ГТС, ЗГТС, Спец администратор, Зам спец администратора, Руководитель, Владелец.\n"
+    "Пример: /роль @имя спец администратор\n"
     "Список прав: /списокправ"
 )
 
@@ -202,24 +203,29 @@ async def _priority(ctx: Ctx) -> None:
 
 async def _reset(ctx: Ctx) -> None:
     ctx.require("roles.edit")
-    if len(ctx.args) != 2:
+    if len(ctx.args) < 2:
         raise UserError("Использование: /роль сброс <системная роль>")
-    role = await _role_or_error(ctx, ctx.args[1])
+    role = await _role_or_error(ctx, " ".join(ctx.args[1:]))
     if role["name"] not in SYSTEM_ROLES:
-        raise UserError("Сбросить можно только системную роль: владелец, администратор, модератор, участник.")
+        raise UserError("Сбросить можно только системную роль. Список: /роли")
     _can_manage_role(ctx, role)
-    await ctx.bot.repo.replace_role_perms(role["id"], SYSTEM_ROLES[role["name"]][2])
+    priority, description, perms = SYSTEM_ROLES[role["name"]]
+    # Возвращаем и права, и уровень: так роль, созданная вручную с таким же именем,
+    # становится полноценной системной.
+    await ctx.bot.repo.make_system_role(role["id"], priority, description)
+    await ctx.bot.repo.replace_role_perms(role["id"], perms)
     await log(ctx, None, {"role": role["name"]}, command="role.reset")
-    await ctx.reply(f"Права роли «{role_title(role['name'])}» сброшены к значениям по умолчанию.")
+    await ctx.reply(f"Роль «{role_title(role['name'])}» сброшена по умолчанию: уровень {priority}, стандартные права.")
 
 
 async def _grant_or_revoke(ctx: Ctx) -> None:
     target = ctx.take_target()
-    if len(ctx.args) != 1:
+    if not ctx.args:
         raise UserError(USAGE)
-    token = ctx.args[0].lower()
+    # Название может быть из нескольких слов: «/роль @имя спец администратор».
+    token = " ".join(ctx.args).lower()
     revoke = token.startswith("-") or token.endswith("-")
-    name = token.strip("-")
+    name = token.strip("-").strip()
     role = await _role_or_error(ctx, name)
     _can_manage_role(ctx, role)
     await check_hierarchy(ctx, target)
@@ -246,8 +252,9 @@ async def cmd_roles(ctx: Ctx) -> None:
     lines = ["Роли беседы:"]
     for r in roles:
         tag = " [системная]" if r["is_system"] else ""
+        key = f"{r['name']}, " if role_title(r["name"]).lower() != r["name"] and r["name"] not in ("owner", "admin", "moderator", "member") else ""
         lines.append(
-            f"\n• {role_title(r['name']).capitalize()} (уровень {r['priority']}){tag} — {r['description'] or 'без описания'}"
+            f"\n• {role_button(r['name'])} ({key}уровень {r['priority']}){tag} — {r['description'] or 'без описания'}"
         )
         codes = perm_codes(perms.get(r["id"], set()))
         lines.append("  Права: " + (", ".join(codes) if codes else "нет"))

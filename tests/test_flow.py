@@ -204,36 +204,70 @@ def test_help_inline_buttons(bot):
     invite_bot(bot)
     grant_admin(bot)
     run(bot, message("/хелп", from_id=INVITER))
-    text, kb = bot.vk.sent[-1][1], bot.vk.sent[-1][2]
+    kb = bot.vk.sent[-1][2]
     labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
-    assert labels == ["Пользовательские", "Модерация", "Администрирование"]  # владельца бота нет
-    assert len([b for row in kb["buttons"] for b in row]) <= 10
-    # раздел «Модерация» -> страница с кнопками команд
-    _press(bot, INVITER, kb, "Модерация")
-    section = bot.vk.edits[-1][2]
-    assert "Модерация" in section and "/кик" in section
-    # кнопки раздела берём из «отправленного» edit — эмулируем: строим тот же вид
-    from app.commands.help import _section, _visible
+    assert labels == [
+        "Участник", "ЗГА", "ГА", "ГТС", "ЗГТС", "Спец администратор",
+        "Зам спец администратора", "Руководитель", "Владелец",
+    ]
+    assert len(labels) <= 10 and len(kb["buttons"]) <= 6
+    # уровень ГА: всё, что у ЗГА, и ещё мут/размут/разварн
+    _press(bot, INVITER, kb, "ГА")
+    ga = bot.vk.edits[-1][2]
+    assert "ГА — уровень 30" in ga and "Всё, что может «ЗГА», и ещё:" in ga
+    assert "/мут" in ga and "/размут" in ga and "/разварн" in ga and "/варн " not in ga
+    # уровень ЗГТС добавляет бан
+    _press(bot, INVITER, kb, "ЗГТС")
+    assert "/бан" in bot.vk.edits[-1][2] and "/кик" not in bot.vk.edits[-1][2]
+    # кнопка команды на странице уровня -> подробная справка
+    from app.commands.help import _level_view
 
-    access = bot.loop.run_until_complete(bot.access.compute(PEER, INVITER))
-    groups = bot.loop.run_until_complete(_visible(bot, PEER, access))
-    _, sec_kb = _section(groups, "mod", 1, INVITER)
-    assert sum(len(r) for r in sec_kb["buttons"]) <= 10
-    _press(bot, INVITER, sec_kb, "/мут")
+    _, lvl_kb = bot.loop.run_until_complete(_level_view(bot, PEER, "га", 1, INVITER))
+    assert sum(len(r) for r in lvl_kb["buttons"]) <= 10
+    _press(bot, INVITER, lvl_kb, "/мут")
     detail = bot.vk.edits[-1][2]
-    assert "Как писать: /мут" in detail and "Нужное право: мут" in detail and "Примеры:" in detail
+    assert "Как писать: /мут" in detail and "Нужное право: мут" in detail and "Доступна с уровня: ГА" in detail
     # чужое нажатие не меняет справку
     n = len(bot.vk.edits)
-    _press(bot, MEMBER, kb, "Модерация")
+    _press(bot, MEMBER, kb, "ГА")
     assert len(bot.vk.edits) == n
-    # участник видит только пользовательский раздел
-    run(bot, message("/хелп", from_id=MEMBER))
-    member_labels = [b["action"]["label"] for row in bot.vk.sent[-1][2]["buttons"] for b in row]
-    assert member_labels == ["Пользовательские"]
+    # участник тоже видит все уровни, а по недоступной команде — пометку
     run(bot, message("/хелп кик", from_id=MEMBER))
-    assert "недоступна" in bot.vk.last()
+    assert "Доступна с уровня: ГТС" in bot.vk.last() and "нет доступа" in bot.vk.last()
     run(bot, message("/хелп сетка вход", from_id=INVITER))
     assert "Как писать: /сетка вход" in bot.vk.last()
+
+
+def test_levels_roles(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("привет", from_id=MEMBER))
+    run(bot, message("привет", from_id=MOD))
+    run(bot, message("/роль 30 спец администратор", from_id=INVITER))
+    assert "получает роль «Спец администратор»" in bot.vk.last()
+    # спец администратор (60) выдаёт ГА (30) участнику
+    run(bot, message("/роль 20 га", from_id=MOD))
+    assert "получает роль «ГА»" in bot.vk.last()
+    # ГА может мутить, но не кикать
+    run(bot, message("/кик 10", from_id=MEMBER))
+    assert "требуется право «кик»" in bot.vk.last()
+    # спец администратор не может выдать руководителя (90 > 60)
+    run(bot, message("/роль 20 руководитель", from_id=MOD))
+    assert "не ниже вашей" in bot.vk.last()
+    run(bot, message("/роль 20 -га", from_id=MOD))
+    assert "снята" in bot.vk.last()
+    # /роль сброс превращает созданную вручную роль в уровень
+    bot.loop.run_until_complete(bot.db.execute(
+        "UPDATE roles SET priority=5, is_system=0 WHERE conversation_id=? AND name='руководитель'", (PEER,)))
+    bot.loop.run_until_complete(bot.db.execute(
+        "DELETE FROM role_permissions WHERE role_id=(SELECT id FROM roles WHERE conversation_id=? AND name='руководитель')",
+        (PEER,)))
+    run(bot, message("/роль сброс руководитель", from_id=INVITER))
+    role = bot.loop.run_until_complete(bot.repo.get_role(PEER, "руководитель"))
+    assert role["priority"] == 90 and role["is_system"] == 1
+    run(bot, message("/роли", from_id=INVITER))
+    assert "Спец администратор (спецадмин, уровень 60)" in bot.vk.last()
+    assert "ЗГА (уровень 20)" in bot.vk.last()
 
 
 def test_interface_is_russian(bot):

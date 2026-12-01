@@ -116,24 +116,43 @@ ROLE_TITLES = {
     "admin": "администратор",
     "moderator": "модератор",
     "member": "участник",
+    "зга": "ЗГА",
+    "га": "ГА",
+    "гтс": "ГТС",
+    "згтс": "ЗГТС",
+    "спецадмин": "Спец администратор",
+    "замспецадмин": "Зам спец администратора",
+    "руководитель": "Руководитель",
 }
 ROLE_ALIASES = {
-    "владелец": "owner",
     "администратор": "admin",
     "админ": "admin",
-    "модератор": "moderator",
     "модер": "moderator",
-    "участник": "member",
+    "спец": "спецадмин",
+    "спец админ": "спецадмин",
+    "замспец": "замспецадмин",
+    "зам спец": "замспецадмин",
+    "зам спец админ": "замспецадмин",
+    "зам спец администратор": "замспецадмин",
 }
+# Полные названия тоже принимаются при вводе: «спец администратор», «владелец».
+ROLE_ALIASES.update({title.lower(): name for name, title in ROLE_TITLES.items() if title.lower() != name})
 
 
 def role_title(name: str) -> str:
     return ROLE_TITLES.get(name, name)
 
 
+def role_button(name: str) -> str:
+    """Название с заглавной буквы — для кнопок и заголовков."""
+    title = role_title(name)
+    return title[:1].upper() + title[1:]
+
+
 def role_from_input(text: str) -> str:
-    value = text.strip().lower()
-    return ROLE_ALIASES.get(value, value)
+    raw = text.strip().lower()
+    spaced = " ".join(raw.replace("_", " ").split())
+    return ROLE_ALIASES.get(spaced) or ROLE_ALIASES.get(raw) or raw
 
 
 STATUS_TITLES = {"active": "активна", "left": "бот вышел", "removed": "удалена"}

@@ -315,6 +315,11 @@ class Repo:
     async def delete_role(self, role_id: int) -> None:
         await self.db.execute("DELETE FROM roles WHERE id=?", (role_id,))
 
+    async def make_system_role(self, role_id: int, priority: int, description: str) -> None:
+        await self.db.execute(
+            "UPDATE roles SET is_system=1, priority=?, description=? WHERE id=?", (priority, description, role_id)
+        )
+
     async def set_role_priority(self, role_id: int, priority: int) -> None:
         await self.db.execute("UPDATE roles SET priority=? WHERE id=?", (priority, role_id))
 

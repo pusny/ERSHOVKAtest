@@ -33,12 +33,35 @@ ADMIN_PERMS = MODERATOR_PERMS + [
     "cmd.manage", "pin.use", "say.use",
 ]
 
+# Уровни администрации проекта (от младшего к старшему). Каждый следующий
+# получает всё, что есть у предыдущего, плюс новые права.
+ZGA_PERMS = MEMBER_PERMS + [
+    "stats.other", "rights.other", "nick.nonick",
+    "moderation.warn", "moderation.warnlist", "moderation.mutlist", "moderation.banlist",
+]
+GA_PERMS = ZGA_PERMS + ["moderation.mute", "moderation.unmute", "moderation.unwarn"]
+GTS_PERMS = GA_PERMS + ["moderation.kick", "nick.other", "nick.reset.other", "pin.use"]
+ZGTS_PERMS = GTS_PERMS + ["moderation.ban", "moderation.unban"]
+SPEC_PERMS = ZGTS_PERMS + ["roles.manage", "project.manage", "settings.view", "say.use"]
+ZAMSPEC_PERMS = SPEC_PERMS + ["settings.edit", "nick.reset.all", "mailing.use", "global.join", "global.leave"]
+HEAD_PERMS = ZAMSPEC_PERMS + ["roles.edit", "cmd.manage", "global.create", "global.delete"]
+
 SYSTEM_ROLES: dict[str, tuple[int, str, list[str]]] = {
     "owner": (100, "Владелец беседы — все права", ["*"]),
-    "admin": (80, "Администратор: модерация, настройки, роли, проекты, рассылка", ADMIN_PERMS),
+    "руководитель": (90, "Руководитель: роли, команды, сетки", HEAD_PERMS),
+    "admin": (80, "Администратор (выдаётся админам ВК): модерация, настройки, роли", ADMIN_PERMS),
+    "замспецадмин": (70, "Зам спец администратора: настройки, рассылка, сетки", ZAMSPEC_PERMS),
+    "спецадмин": (60, "Спец администратор: выдача ролей, проекты", SPEC_PERMS),
     "moderator": (50, "Модератор: кик, мут, варны, списки", MODERATOR_PERMS),
+    "згтс": (45, "ЗГТС: баны", ZGTS_PERMS),
+    "гтс": (40, "ГТС: кики, ники участникам, закреп", GTS_PERMS),
+    "га": (30, "ГА: муты, снятие варнов", GA_PERMS),
+    "зга": (20, "ЗГА: варны, списки нарушений", ZGA_PERMS),
     "member": (10, "Участник: безопасные пользовательские команды", MEMBER_PERMS),
 }
+
+# Порядок уровней в справке (/хелп), от младшего к старшему.
+HELP_LEVELS = ["member", "зга", "га", "гтс", "згтс", "спецадмин", "замспецадмин", "руководитель", "owner"]
 
 ALL_KNOWN_NODES = sorted(set(ADMIN_PERMS) | {"botowner.conversations"})
 

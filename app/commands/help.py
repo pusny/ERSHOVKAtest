@@ -1,4 +1,4 @@
-"""Справка с inline-кнопками: разделы → список команд → подробная справка по команде."""
+"""Справка с inline-кнопками: уровни → команды уровня → подробная справка по команде."""
 from __future__ import annotations
 
 import math
@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 
 from ..core.context import Ctx
 from ..core.errors import UserError
-from ..core.i18n import perm_code
+from ..core.i18n import perm_code, role_button
+from ..core.permissions import HELP_LEVELS, SYSTEM_ROLES, node_matches
 from ..core.registry import Command
 from ..vk import PEER_OFFSET
 from ..vk.keyboards import callback, inline
@@ -81,57 +82,126 @@ EXAMPLES: dict[str, list[str]] = {
 }
 
 
-async def _visible(bot: "Bot", peer_id: int, access) -> dict[str, list[Command]]:
-    conv_id = peer_id if peer_id > PEER_OFFSET else None
-    groups: dict[str, list[Command]] = {}
-    for cmd in bot.registry.commands.values():
-        if cmd.scope == "chat" and conv_id is None:
-            continue
-        eff = await bot.effective_command(cmd, conv_id)
-        if eff.enabled and access.can(eff.permission):
-            groups.setdefault(cmd.category, []).append(cmd)
-    return groups
-
-
 def _btn(label: str, uid: int, color: str = "secondary", **data) -> dict:
     return callback(label, {"t": "hp", "u": uid, **data}, color)
 
 
-def _home(groups: dict[str, list[Command]], uid: int) -> tuple[str, dict | None]:
-    lines = ["📖 Справка бота", "", "Выберите раздел:"]
-    rows = []
-    for cat, title in CATEGORIES:
-        if cat in groups:
-            lines.append(f"• {title} — команд: {len(groups[cat])}")
-            rows.append([_btn(title, uid, "primary", v="cat", c=cat, p=1)])
-    lines.append("\nПодробно о команде: /хелп <команда>, например /хелп мут")
+def _is_bot_owner_cmd(cmd: Command) -> bool:
+    return cmd.permission.startswith("botowner.")
+
+
+async def _level_info(bot: "Bot", peer_id: int) -> dict[str, tuple[int, set[str]]]:
+    """Уровень -> (приоритет, права). В беседе — из БД (с учётом изменений), в ЛС — по умолчанию."""
+    conv_id = peer_id if peer_id > PEER_OFFSET else None
+    info: dict[str, tuple[int, set[str]]] = {}
+    for key in HELP_LEVELS:
+        priority, _, perms = SYSTEM_ROLES[key]
+        role = await bot.repo.get_role(conv_id, key) if conv_id else None
+        if role is not None:
+            db_perms = await bot.repo.role_perms([role["id"]])
+            info[key] = (role["priority"], db_perms[role["id"]])
+        else:
+            info[key] = (priority, set(perms))
+    return info
+
+
+async def _level_commands(bot: "Bot", peer_id: int) -> tuple[dict[str, list[Command]], dict[str, int]]:
+    conv_id = peer_id if peer_id > PEER_OFFSET else None
+    info = await _level_info(bot, peer_id)
+    effective = {}
+    for cmd in bot.registry.commands.values():
+        if _is_bot_owner_cmd(cmd):
+            continue
+        eff = await bot.effective_command(cmd, conv_id)
+        if eff.enabled:
+            effective[cmd.name] = eff.permission
+    result: dict[str, list[Command]] = {}
+    for key, (_, perms) in info.items():
+        result[key] = [
+            bot.registry.commands[name] for name, node in effective.items()
+            if any(node_matches(p, node) for p in perms)
+        ]
+    return result, {key: prio for key, (prio, _) in info.items()}
+
+
+def _home(uid: int, bot_owner: bool) -> tuple[str, dict]:
+    lines = [
+        "📖 Справка бота",
+        "",
+        "Выберите уровень — покажу, какие команды на нём доступны.",
+        "Каждый следующий уровень может всё, что предыдущий, и больше.",
+        "",
+        "Подробно о команде: /хелп <команда>, например /хелп мут",
+    ]
+    buttons = [_btn(role_button(key), uid, "primary" if key == "owner" else "secondary", v="lvl", r=key, p=1)
+               for key in HELP_LEVELS]
+    if bot_owner:
+        buttons.append(_btn("Владелец бота", uid, "negative", v="cat", c="botowner", p=1))
+    rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
     return "\n".join(lines), inline(rows)
 
 
-def _section(groups: dict[str, list[Command]], cat: str, page: int, uid: int) -> tuple[str, dict]:
-    cmds = groups.get(cat, [])
+def _command_page(
+    header: list[str], cmds: list[Command], page: int, uid: int, back: dict,
+) -> tuple[str, dict]:
     pages = max(1, math.ceil(len(cmds) / PER_PAGE))
     page = min(max(1, page), pages)
     chunk = cmds[(page - 1) * PER_PAGE : page * PER_PAGE]
-    lines = [f"📖 {CATEGORY_TITLES.get(cat, cat)}" + (f" (стр. {page}/{pages})" if pages > 1 else ""), ""]
+    lines = list(header)
+    if pages > 1:
+        lines[0] += f" (стр. {page}/{pages})"
     for cmd in chunk:
         line = cmd.primary + (f" {cmd.usage}" if cmd.usage else "")
         lines.append(f"{line} — {cmd.description}")
-    lines.append("\nНажмите на команду, чтобы узнать подробнее.")
+    if chunk:
+        lines.append("\nНажмите на команду, чтобы узнать подробнее.")
     rows: list[list[dict]] = []
     for i in range(0, len(chunk), 2):
-        rows.append([_btn(c.primary, uid, v="cmd", n=c.name, c=cat, p=page) for c in chunk[i : i + 2]])
+        rows.append([_btn(c.primary, uid, v="cmd", n=c.name, b=back, p=page) for c in chunk[i : i + 2]])
     nav = []
     if page > 1:
-        nav.append(_btn("◀ Назад", uid, v="cat", c=cat, p=page - 1))
-    nav.append(_btn("☰ Разделы", uid, "primary", v="home"))
+        nav.append(_btn("◀ Назад", uid, **{**back, "p": page - 1}))
+    nav.append(_btn("☰ Уровни", uid, "primary", v="home"))
     if page < pages:
-        nav.append(_btn("Вперёд ▶", uid, v="cat", c=cat, p=page + 1))
+        nav.append(_btn("Вперёд ▶", uid, **{**back, "p": page + 1}))
     rows.append(nav)
     return "\n".join(lines), inline(rows)
 
 
-def _detail(cmd: Command, permission: str, uid: int, cat: str | None = None, page: int = 1) -> tuple[str, dict]:
+async def _level_view(bot: "Bot", peer_id: int, key: str, page: int, uid: int) -> tuple[str, dict]:
+    by_level, priorities = await _level_commands(bot, peer_id)
+    index = HELP_LEVELS.index(key)
+    cmds = by_level[key]
+    title = role_button(key)
+    header = [f"📖 {title} — уровень {priorities[key]}", ""]
+    back = {"v": "lvl", "r": key}
+    if index == 0:
+        header.append("Команды, доступные каждому участнику:")
+        shown = cmds
+    else:
+        prev_key = HELP_LEVELS[index - 1]
+        earlier: set[str] = set()
+        for k in HELP_LEVELS[:index]:
+            earlier |= {c.name for c in by_level[k]}
+        shown = [c for c in cmds if c.name not in earlier]
+        if {c.name for c in by_level[prev_key]} <= {c.name for c in cmds}:
+            header.append(f"Всё, что может «{role_button(prev_key)}», и ещё:")
+        else:
+            header.append("Команды этого уровня:")
+            shown = cmds
+        if not shown and key == "owner":
+            header[-1] = "Все команды беседы без ограничений. Может назначать и снимать любые уровни."
+        elif not shown:
+            header.append("новых команд нет.")
+    return _command_page(header, shown, page, uid, back)
+
+
+def _section(groups: dict[str, list[Command]], cat: str, page: int, uid: int) -> tuple[str, dict]:
+    header = [f"📖 {CATEGORY_TITLES.get(cat, cat)}", ""]
+    return _command_page(header, groups.get(cat, []), page, uid, {"v": "cat", "c": cat})
+
+
+def _detail(cmd: Command, permission: str, uid: int, back: dict | None = None, page: int = 1) -> tuple[str, dict]:
     lines = [f"📖 {cmd.primary} — {cmd.description}", ""]
     lines.append("Как писать: " + cmd.primary + (f" {cmd.usage}" if cmd.usage else ""))
     others = [f"/{a}" for a in cmd.ru_aliases if f"/{a}" != cmd.primary]
@@ -145,10 +215,18 @@ def _detail(cmd: Command, permission: str, uid: int, cat: str | None = None, pag
         lines.append("\nПримеры:")
         lines.extend(examples)
     nav = []
-    if cat:
-        nav.append(_btn("◀ Назад", uid, v="cat", c=cat, p=page))
-    nav.append(_btn("☰ Разделы", uid, "primary", v="home"))
+    if back:
+        nav.append(_btn("◀ Назад", uid, **{**back, "p": page}))
+    nav.append(_btn("☰ Уровни", uid, "primary", v="home"))
     return "\n".join(lines), inline([nav])
+
+
+async def _min_level(bot: "Bot", peer_id: int, cmd: Command) -> str | None:
+    by_level, _ = await _level_commands(bot, peer_id)
+    for key in HELP_LEVELS:
+        if any(c.name == cmd.name for c in by_level[key]):
+            return key
+    return None
 
 
 def _find(bot: "Bot", words: list[str]) -> Command | None:
@@ -159,21 +237,33 @@ def _find(bot: "Bot", words: list[str]) -> Command | None:
     return None
 
 
+def _can_see(cmd: Command, access) -> bool:
+    return not _is_bot_owner_cmd(cmd) or access.is_bot_owner
+
+
+async def _botowner_groups(bot: "Bot", access) -> dict[str, list[Command]]:
+    if not access.is_bot_owner:
+        return {}
+    return {"botowner": [c for c in bot.registry.commands.values() if _is_bot_owner_cmd(c)]}
+
+
 async def cmd_help(ctx: Ctx) -> None:
     bot = ctx.bot
     assert ctx.access is not None
-    groups = await _visible(bot, ctx.peer_id, ctx.access)
-    if not groups:
-        await ctx.reply("Вам пока не доступна ни одна команда. Обратитесь к администратору беседы.")
-        return
     if ctx.args:
         cmd = _find(bot, [a.lstrip("/") for a in ctx.args])
-        if cmd is None or not any(cmd in cmds for cmds in groups.values()):
-            raise UserError("Такой команды нет или она вам недоступна. Список: /хелп")
+        if cmd is None or not _can_see(cmd, ctx.access):
+            raise UserError("Такой команды нет. Список: /хелп")
         eff = await bot.effective_command(cmd, ctx.conv_id)
-        text, keyboard = _detail(cmd, eff.permission, ctx.user_id, cmd.category, 1)
+        level = await _min_level(bot, ctx.peer_id, cmd)
+        back = {"v": "lvl", "r": level} if level else ({"v": "cat", "c": "botowner"} if _is_bot_owner_cmd(cmd) else None)
+        text, keyboard = _detail(cmd, eff.permission, ctx.user_id, back, 1)
+        if level:
+            text += f"\n\nДоступна с уровня: {role_button(level)}"
+        if not ctx.access.can(eff.permission):
+            text += "\nУ вас пока нет доступа к этой команде."
     else:
-        text, keyboard = _home(groups, ctx.user_id)
+        text, keyboard = _home(ctx.user_id, ctx.access.is_bot_owner)
     await ctx.reply(text, keyboard=keyboard)
 
 
@@ -185,27 +275,30 @@ async def on_help_button(bot: "Bot", event: dict, payload: dict) -> None:
         return
     conv_id = peer_id if peer_id > PEER_OFFSET else None
     access = await bot.access.compute(conv_id, user_id)
-    groups = await _visible(bot, peer_id, access)
     view = payload.get("v")
-    if view == "cat" and payload.get("c") in groups:
-        text, keyboard = _section(groups, str(payload["c"]), int(payload.get("p", 1)), user_id)
+    page = int(payload.get("p", 1))
+    if view == "lvl" and payload.get("r") in HELP_LEVELS:
+        text, keyboard = await _level_view(bot, peer_id, str(payload["r"]), page, user_id)
+    elif view == "cat" and payload.get("c") == "botowner" and access.is_bot_owner:
+        text, keyboard = _section(await _botowner_groups(bot, access), "botowner", page, user_id)
     elif view == "cmd":
         cmd = bot.registry.commands.get(str(payload.get("n", "")))
-        if cmd is None or not any(cmd in cmds for cmds in groups.values()):
+        if cmd is None or not _can_see(cmd, access):
             await bot.vk.answer_event(event_id, user_id, peer_id, "Команда недоступна.")
             return
         eff = await bot.effective_command(cmd, conv_id)
-        text, keyboard = _detail(cmd, eff.permission, user_id, str(payload.get("c") or cmd.category), int(payload.get("p", 1)))
+        back = payload.get("b") if isinstance(payload.get("b"), dict) else None
+        text, keyboard = _detail(cmd, eff.permission, user_id, back, page)
+        level = await _min_level(bot, peer_id, cmd)
+        if level:
+            text += f"\n\nДоступна с уровня: {role_button(level)}"
     else:
-        if not groups:
-            await bot.vk.answer_event(event_id, user_id, peer_id, "Нет доступных команд.")
-            return
-        text, keyboard = _home(groups, user_id)
+        text, keyboard = _home(user_id, access.is_bot_owner)
     await bot.vk.answer_event(event_id, user_id, peer_id)
     await bot.vk.edit(peer_id, int(event["conversation_message_id"]), text, keyboard)
 
 
 def register(bot: "Bot") -> None:
     command(bot, "help", ("help", "хелп", "помощь", "команды"), "help.view", cmd_help,
-            "справка по командам", "[команда]", scope="any", cooldown=3)
+            "справка по командам и уровням", "[команда]", scope="any", cooldown=3)
     bot.callbacks["hp"] = lambda event, payload: on_help_button(bot, event, payload)
