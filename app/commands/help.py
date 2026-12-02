@@ -184,7 +184,7 @@ async def _level_view(bot: "Bot", peer_id: int, key: str, page: int, uid: int) -
     def fmt(cmd: Command) -> str:
         return f"{cmd.primary} — {cmd.description}"
 
-    lines = [f"📖 {role_emoji(key)}{role_button(key)} — уровень {priorities[key]}", f"Доступно команд: {len(cmds)}", ""]
+    lines = [f"📖 {role_emoji(key)}{role_button(key)} — приоритет {priorities[key]}", f"Доступно команд: {len(cmds)}", ""]
     if key == "owner":
         lines += ["Все команды беседы без ограничений. Может назначать и снимать любые уровни.", ""]
     if new:

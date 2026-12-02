@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 from ..core import sanctions
 from ..core.context import Ctx
 from ..core.errors import UserError
-from ..core.i18n import role_title
+from ..core.i18n import role_button, role_emoji
 from ..core.main_keyboard import main_keyboard
-from ..core.parsing import safe_text
+from ..core.parsing import clean_label, safe_text
 from ..repo import now
 from .common import command, dt, log, mention
 
@@ -25,33 +25,47 @@ TOP_TYPES = {
 
 
 async def cmd_stats(ctx: Ctx) -> None:
+    """Статистика 📊: имя, роль, кто пригласил, активность, никнейм, сообщения."""
     bot = ctx.bot
     target = ctx.take_target(required=False) or ctx.user_id
     if target != ctx.user_id:
         ctx.require("stats.other")
     repo = bot.repo
     peer = ctx.peer_id
-    await bot.users.ensure([target])
-    user = await repo.get_user(target)
     member = await repo.member(peer, target)
+    inviter = member["invited_by"] if member else None
+    await bot.users.ensure([target] + ([inviter] if inviter and inviter > 0 else []))
+    users = await repo.get_users([target] + ([inviter] if inviter else []))
+    user = users.get(target)
+    name = clean_label(user["display_name"]) if user and user["display_name"] else f"id{target}"
+
+    access = await bot.access.compute(peer, target)
+    top_role = access.role_names[0] if access.role_names else None
+    role_text = f"{role_emoji(top_role)}{role_button(top_role)}" if top_role else "нет"
+
+    if member and member["joined_via"] == "link":
+        invited_text = "по ссылке"
+    elif inviter and inviter > 0:
+        inv = users.get(inviter)
+        if inv and inv["screen_name"]:
+            invited_text = f"@{inv['screen_name']}"
+        else:
+            inv_name = clean_label(inv["display_name"]) if inv and inv["display_name"] else f"id{inviter}"
+            invited_text = f"[id{inviter}|{inv_name}]"
+    else:
+        invited_text = "неизвестно"
+
+    last = member["last_activity_at"] if member else None
     nick = await repo.get_nick(peer, target)
-    roles = [role_title(r["name"]) for r in await repo.user_roles(peer, target)]
-    mute_row = await repo.active_mute(peer, target)
-    ban_row = await repo.active_ban(peer, target)
     lines = [
-        f"Статистика {await mention(ctx, target)}:",
-        f"ID: {target}",
-        f"Ник: {nick or '—'}",
-        f"Роли: {', '.join(roles) if roles else '—'}",
-        f"Сообщений: {member['messages_count'] if member else 0}",
-        f"Последняя активность: {dt(ctx, member['last_activity_at'] if member else None)}",
-        f"Впервые замечен: {dt(ctx, user['first_seen_at'] if user else None)}",
-        f"Варны: {await repo.count_mod(peer, target, 'warns', True)} активных / "
-        f"{await repo.count_mod(peer, target, 'warns')} всего",
-        f"Муты: {await repo.count_mod(peer, target, 'mutes')}"
-        + (f" (сейчас в муте до {dt(ctx, mute_row['expires_at'])})" if mute_row else ""),
-        f"Кики: {await repo.count_mod(peer, target, 'kicks')}",
-        f"Баны: {await repo.count_mod(peer, target, 'bans')}" + (" (сейчас в бане)" if ban_row else ""),
+        "Статистика 📊",
+        "",
+        f"[id{target}|{name}]",
+        f"Роль: {role_text}",
+        f"Кто пригласил: {invited_text}",
+        f"Активность: {dt(ctx, last) if last else 'нет данных'}",
+        f"Никнейм: {nick or 'не установлен'}",
+        f"Сообщения: {member['messages_count'] if member else 0}",
     ]
     await ctx.reply("\n".join(lines))
 

@@ -42,26 +42,32 @@ ZGA_PERMS = MEMBER_PERMS + [
 GA_PERMS = ZGA_PERMS + ["moderation.mute", "moderation.unmute", "moderation.unwarn"]
 GTS_PERMS = GA_PERMS + ["moderation.kick", "nick.other", "nick.reset.other", "pin.use"]
 ZGTS_PERMS = GTS_PERMS + ["moderation.ban", "moderation.unban"]
-SPEC_PERMS = ZGTS_PERMS + ["roles.manage", "project.manage", "settings.view", "say.use"]
-ZAMSPEC_PERMS = SPEC_PERMS + ["settings.edit", "nick.reset.all", "mailing.use", "global.join", "global.leave"]
-HEAD_PERMS = ZAMSPEC_PERMS + ["roles.edit", "cmd.manage", "global.create", "global.delete"]
+ZSA_PERMS = ZGTS_PERMS + ["roles.manage", "project.manage", "settings.view", "say.use"]
+SA_PERMS = ZSA_PERMS + ["settings.edit", "nick.reset.all", "mailing.use", "global.join", "global.leave"]
+HEAD_PERMS = SA_PERMS + ["roles.edit", "cmd.manage", "global.create", "global.delete"]
 
+# Системные роли: имя -> (приоритет, описание, права). Порядок — от старших к младшим.
 SYSTEM_ROLES: dict[str, tuple[int, str, list[str]]] = {
-    "owner": (100, "Владелец беседы — все права", ["*"]),
-    "руководитель": (90, "Руководитель: роли, команды, сетки", HEAD_PERMS),
-    "admin": (80, "Администратор (выдаётся админам ВК): модерация, настройки, роли", ADMIN_PERMS),
-    "замспецадмин": (70, "ЗСА (зам спец администратора): настройки, рассылка, сетки", ZAMSPEC_PERMS),
-    "спецадмин": (60, "СА (спец администратор): выдача ролей, проекты", SPEC_PERMS),
-    "moderator": (50, "Модератор: кик, мут, варны, списки", MODERATOR_PERMS),
-    "згтс": (45, "ЗГТС: баны", ZGTS_PERMS),
+    "owner": (90, "Владелец беседы — все права", ["*"]),
+    "руководитель": (80, "Руководитель: создание ролей, команды, сетки", HEAD_PERMS),
+    "спецадмин": (70, "СА (спец администратор): настройки, рассылка, сетки", SA_PERMS),
+    "замспецадмин": (60, "ЗСА (зам спец администратора): выдача ролей, проекты", ZSA_PERMS),
+    "згтс": (50, "ЗГТС: баны", ZGTS_PERMS),
     "гтс": (40, "ГТС: кики, ники участникам, закреп", GTS_PERMS),
     "га": (30, "ГА: муты, снятие варнов", GA_PERMS),
     "зга": (20, "ЗГА: варны, списки нарушений", ZGA_PERMS),
-    "member": (10, "Участник: безопасные пользовательские команды", MEMBER_PERMS),
+    "member": (10, "Пользователь: безопасные пользовательские команды", MEMBER_PERMS),
 }
 
+# Роли прошлых версий: удаляются, если у них нет участников, иначе становятся обычными.
+RETIRED_ROLES = ("admin", "moderator")
+# Какую роль получают админы беседы ВК (если включено «админы вк»).
+VK_ADMIN_ROLE = "спецадмин"
+# При смене версии системные роли в беседах приводятся к значениям выше (приоритет, описание, права).
+ROLES_VERSION = "2"
+
 # Порядок уровней в справке (/хелп), от младшего к старшему.
-HELP_LEVELS = ["member", "зга", "га", "гтс", "згтс", "спецадмин", "замспецадмин", "руководитель", "owner"]
+HELP_LEVELS = ["member", "зга", "га", "гтс", "згтс", "замспецадмин", "спецадмин", "руководитель", "owner"]
 
 ALL_KNOWN_NODES = sorted(set(ADMIN_PERMS) | {"botowner.conversations"})
 
@@ -98,9 +104,36 @@ class Access:
 class AccessService:
     def __init__(self, bot: "Bot"):
         self.bot = bot
+        self._synced: set[int] = set()
+
+    async def _sync_roles_version(self, peer_id: int) -> None:
+        """Приводит системные роли беседы к текущей версии (один раз на версию)."""
+        repo = self.bot.repo
+        key = f"roles_v:{peer_id}"
+        if await repo.get_state(key) == ROLES_VERSION:
+            return
+        for name, (priority, description, perms) in SYSTEM_ROLES.items():
+            role = await repo.get_role(peer_id, name)
+            if role is None:
+                await repo.create_role(peer_id, name, description, priority, None, perms, is_system=True)
+            else:
+                await repo.make_system_role(role["id"], priority, description)
+                await repo.replace_role_perms(role["id"], perms)
+        for name in RETIRED_ROLES:
+            role = await repo.get_role(peer_id, name)
+            if role is None:
+                continue
+            if await repo.role_has_holders(role["id"]):
+                await repo.make_custom_role(role["id"])
+            else:
+                await repo.delete_role(role["id"])
+        await repo.set_state(key, ROLES_VERSION)
 
     async def ensure_system_roles(self, peer_id: int) -> None:
         repo = self.bot.repo
+        if peer_id not in self._synced:
+            await self._sync_roles_version(peer_id)
+            self._synced.add(peer_id)
         for name, (priority, description, perms) in SYSTEM_ROLES.items():
             existing = await repo.get_role(peer_id, name)
             if existing is not None:
@@ -140,11 +173,12 @@ class AccessService:
 
         member = await repo.member(peer_id, user_id)
         access.is_vk_admin = bool(member and member["is_vk_admin"])
-        if access.is_vk_admin and await self.bot.settings.get(peer_id, "vk_admin_has_admin_role") and "admin" not in names:
-            role = await repo.get_role(peer_id, "admin")
+        if (access.is_vk_admin and await self.bot.settings.get(peer_id, "vk_admin_has_admin_role")
+                and VK_ADMIN_ROLE not in names):
+            role = await repo.get_role(peer_id, VK_ADMIN_ROLE)
             if role:
                 roles.append(role)
-                names.add("admin")
+                names.add(VK_ADMIN_ROLE)
 
         if not roles and not await self.bot.settings.get(peer_id, "strict_access"):
             role = await repo.get_role(peer_id, "member")

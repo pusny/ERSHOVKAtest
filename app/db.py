@@ -238,6 +238,13 @@ CREATE TABLE IF NOT EXISTS bot_state (
 );
 """
 
+# Колонки, добавленные после первой версии схемы (добавляются автоматически).
+EXTRA_COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "users": [("screen_name", "TEXT")],
+    "conversation_users": [("invited_by", "INTEGER"), ("joined_via", "TEXT")],
+    "command_overrides": [("alias", "TEXT")],
+}
+
 _in_tx: contextvars.ContextVar[bool] = contextvars.ContextVar("_in_tx", default=False)
 
 
@@ -262,6 +269,7 @@ class Database:
         await self._conn.execute("PRAGMA busy_timeout=5000")
         await self._conn.execute("PRAGMA synchronous=NORMAL")
         await self._conn.executescript(SCHEMA)
+        await self._add_missing_columns()
         row = await self.fetchone("SELECT version FROM schema_version LIMIT 1")
         if row is None:
             await self.execute("INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,))
@@ -269,6 +277,15 @@ class Database:
             # Место для будущих миграций.
             await self.execute("UPDATE schema_version SET version=?", (SCHEMA_VERSION,))
         log.info("База данных готова", extra={"data": {"path": str(self.path)}})
+
+    async def _add_missing_columns(self) -> None:
+        """Добавляет колонки, появившиеся в новых версиях, в уже существующую базу."""
+        for table, columns in EXTRA_COLUMNS.items():
+            existing = {row["name"] for row in await self.fetchall(f"PRAGMA table_info({table})")}
+            for name, sql_type in columns:
+                if name not in existing:
+                    await self.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
+                    log.info("Добавлена колонка", extra={"data": {"table": table, "column": name}})
 
     async def close(self) -> None:
         if self._conn is not None:

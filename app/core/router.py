@@ -11,7 +11,8 @@ from .context import Ctx
 from .errors import UserError
 from .i18n import perm_code
 from .main_keyboard import main_keyboard
-from .parsing import safe_text, strip_bot_mention
+from .parsing import BOT_SUFFIX_RE, safe_text, strip_bot_mention, tokenize
+from .registry import Match
 from .services import payload_of
 
 if TYPE_CHECKING:
@@ -149,7 +150,12 @@ class Router:
             if member_id <= 0:
                 return
             await bot.repo.upsert_user(member_id, None, member_id in bot.config.bot_owner_ids)
-            await bot.repo.ensure_member(peer_id, member_id, True)
+            if kind == "chat_invite_user_by_link":
+                await bot.repo.ensure_member(peer_id, member_id, True, None, "link")
+            elif from_id > 0 and from_id != member_id:
+                await bot.repo.ensure_member(peer_id, member_id, True, from_id, "user")
+            else:
+                await bot.repo.ensure_member(peer_id, member_id, True)
             if await bot.repo.active_ban(peer_id, member_id) and member_id not in bot.config.bot_owner_ids:
                 await self._enforce_ban(peer_id, member_id, None)
                 return
@@ -208,6 +214,8 @@ class Router:
         if not text.startswith("/"):
             return
         match = bot.registry.match(text)
+        if match is None and ctx.is_chat:
+            match = await self._match_alias(ctx.peer_id, text)
         if match is None:
             if ctx.is_chat and not await bot.settings.get(ctx.peer_id, "reply_unknown"):
                 return
@@ -251,6 +259,20 @@ class Router:
         except Exception:  # noqa: BLE001
             log.exception("Ошибка выполнения команды", extra={"data": {"command": cmd.name, "peer_id": ctx.peer_id}})
             await ctx.reply("Произошла внутренняя ошибка. Подробности записаны в лог.")
+
+    async def _match_alias(self, peer_id: int, text: str) -> Match | None:
+        """Ассоциация беседы (/cmd <команда> <название>): «/название аргументы»."""
+        body = text.strip()[1:]
+        first = body.split(maxsplit=1)
+        if not first:
+            return None
+        word = BOT_SUFFIX_RE.sub("", first[0].lower())
+        name = await self.bot.repo.command_by_alias(peer_id, word)
+        cmd = self.bot.registry.commands.get(name) if name else None
+        if cmd is None:
+            return None
+        args_text = first[1].strip() if len(first) > 1 else ""
+        return Match(cmd, word, args_text, tokenize(args_text))
 
     # ------------------------------------------------------------------ callback-кнопки
     async def on_callback(self, event: dict) -> None:

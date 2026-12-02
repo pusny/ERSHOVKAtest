@@ -55,7 +55,7 @@ SPECS: dict[str, SettingSpec] = {s.key: s for s in [
                 lambda c: c.strict_access),
     SettingSpec("auto_member_role", "авто роль", "bool", "выдавать роль «участник» при первом сообщении",
                 lambda c: c.auto_member_role),
-    SettingSpec("vk_admin_has_admin_role", "админы вк", "bool", "админы ВК получают права администратора",
+    SettingSpec("vk_admin_has_admin_role", "админы вк", "bool", "админы беседы ВК получают права СА",
                 lambda c: c.vk_admin_has_admin_role),
     SettingSpec("mailing_cooldown_seconds", "пауза рассылки", "int", "пауза между рассылками, сек",
                 lambda c: c.mailing_cooldown_seconds, 0, 86400),

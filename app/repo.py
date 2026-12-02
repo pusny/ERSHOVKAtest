@@ -95,18 +95,22 @@ class Repo:
         return await self.db.fetchval("SELECT COUNT(*) FROM conversations", default=0)
 
     # ======================================================================= пользователи
-    async def upsert_user(self, user_id: int, display_name: str | None = None, is_bot_owner: bool = False) -> None:
+    async def upsert_user(
+        self, user_id: int, display_name: str | None = None, is_bot_owner: bool = False,
+        screen_name: str | None = None,
+    ) -> None:
         ts = now()
         await self.db.execute(
             """
-            INSERT INTO users(id, vk_user_id, display_name, first_seen_at, updated_at, is_bot_owner)
-            VALUES (?,?,?,?,?,?)
+            INSERT INTO users(id, vk_user_id, display_name, first_seen_at, updated_at, is_bot_owner, screen_name)
+            VALUES (?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 display_name=COALESCE(excluded.display_name, users.display_name),
+                screen_name=COALESCE(excluded.screen_name, users.screen_name),
                 is_bot_owner=excluded.is_bot_owner,
                 updated_at=excluded.updated_at
             """,
-            (user_id, user_id, display_name, ts, ts, 1 if is_bot_owner else 0),
+            (user_id, user_id, display_name, ts, ts, 1 if is_bot_owner else 0, screen_name),
         )
 
     async def get_users(self, user_ids: Iterable[int]) -> dict[int, Row]:
@@ -133,13 +137,22 @@ class Repo:
             (peer_id, user_id, 1 if count_message else 0, ts, ts),
         )
 
-    async def ensure_member(self, peer_id: int, user_id: int, in_chat: bool = True) -> None:
+    async def ensure_member(
+        self, peer_id: int, user_id: int, in_chat: bool = True,
+        invited_by: int | None = None, joined_via: str | None = None,
+    ) -> None:
+        """joined_via: «user» — пригласил invited_by, «link» — вошёл по ссылке."""
         await self.db.execute(
             """
-            INSERT INTO conversation_users(conversation_id, user_id, joined_at, in_chat) VALUES (?,?,?,?)
-            ON CONFLICT(conversation_id, user_id) DO UPDATE SET in_chat=excluded.in_chat
+            INSERT INTO conversation_users(conversation_id, user_id, joined_at, in_chat, invited_by, joined_via)
+            VALUES (?,?,?,?,?,?)
+            ON CONFLICT(conversation_id, user_id) DO UPDATE SET
+                in_chat=excluded.in_chat,
+                invited_by=CASE WHEN excluded.joined_via IS NOT NULL THEN excluded.invited_by
+                                ELSE conversation_users.invited_by END,
+                joined_via=COALESCE(excluded.joined_via, conversation_users.joined_via)
             """,
-            (peer_id, user_id, now(), 1 if in_chat else 0),
+            (peer_id, user_id, now(), 1 if in_chat else 0, invited_by, joined_via),
         )
 
     async def set_member_in_chat(self, peer_id: int, user_id: int, in_chat: bool) -> None:
@@ -148,7 +161,10 @@ class Repo:
             (1 if in_chat else 0, peer_id, user_id),
         )
 
-    async def sync_members(self, peer_id: int, present: Iterable[int], admins: Iterable[int]) -> None:
+    async def sync_members(
+        self, peer_id: int, present: Iterable[int], admins: Iterable[int],
+        invited: dict[int, int] | None = None,
+    ) -> None:
         present_ids = list(set(present))
         admin_ids = set(admins)
         ts = now()
@@ -159,11 +175,12 @@ class Repo:
             for uid in present_ids:
                 await self.db.execute(
                     """
-                    INSERT INTO conversation_users(conversation_id, user_id, joined_at, in_chat, is_vk_admin)
-                    VALUES (?,?,?,1,?)
-                    ON CONFLICT(conversation_id, user_id) DO UPDATE SET in_chat=1, is_vk_admin=excluded.is_vk_admin
+                    INSERT INTO conversation_users(conversation_id, user_id, joined_at, in_chat, is_vk_admin, invited_by)
+                    VALUES (?,?,?,1,?,?)
+                    ON CONFLICT(conversation_id, user_id) DO UPDATE SET in_chat=1, is_vk_admin=excluded.is_vk_admin,
+                        invited_by=COALESCE(conversation_users.invited_by, excluded.invited_by)
                     """,
-                    (peer_id, uid, ts, 1 if uid in admin_ids else 0),
+                    (peer_id, uid, ts, 1 if uid in admin_ids else 0, (invited or {}).get(uid)),
                 )
 
     async def member(self, peer_id: int, user_id: int) -> Row | None:
@@ -319,6 +336,12 @@ class Repo:
         await self.db.execute(
             "UPDATE roles SET is_system=1, priority=?, description=? WHERE id=?", (priority, description, role_id)
         )
+
+    async def make_custom_role(self, role_id: int) -> None:
+        await self.db.execute("UPDATE roles SET is_system=0 WHERE id=?", (role_id,))
+
+    async def role_has_holders(self, role_id: int) -> bool:
+        return bool(await self.db.fetchval("SELECT 1 FROM user_roles WHERE role_id=? LIMIT 1", (role_id,)))
 
     async def set_role_description(self, role_id: int, description: str) -> None:
         await self.db.execute("UPDATE roles SET description=? WHERE id=?", (description, role_id))
@@ -711,8 +734,19 @@ class Repo:
             "SELECT * FROM command_overrides WHERE conversation_id=? ORDER BY command", (peer_id,)
         )
 
+    async def command_by_alias(self, peer_id: int, alias: str) -> str | None:
+        return await self.db.fetchval(
+            "SELECT command FROM command_overrides WHERE conversation_id=? AND alias=?", (peer_id, alias)
+        )
+
+    async def list_aliases(self, peer_id: int) -> list[Row]:
+        return await self.db.fetchall(
+            "SELECT command, alias FROM command_overrides WHERE conversation_id=? AND alias IS NOT NULL ORDER BY alias",
+            (peer_id,),
+        )
+
     async def set_override(self, peer_id: int, command: str, field: str, value: Any, by: int) -> None:
-        if field not in ("enabled", "permission_node", "cooldown_seconds"):
+        if field not in ("enabled", "permission_node", "cooldown_seconds", "alias"):
             raise ValueError(field)
         await self.db.execute(
             f"""INSERT INTO command_overrides(conversation_id, command, {field}, updated_by, updated_at)

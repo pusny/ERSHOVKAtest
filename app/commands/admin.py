@@ -91,6 +91,20 @@ async def _toggle_command(ctx: Ctx, name: str, enabled: bool) -> None:
     await ctx.reply(f"Команда {cmd.primary} {'включена' if enabled else 'отключена'} в этой беседе.")
 
 
+ASSOC_INFO = (
+    "🔔 Здесь вы сможете устанавливать свои собственные ассоциации для команд. "
+    "Чтобы установить новую ассоциацию напишите /cmd команда новое_название. (Пример: /cmd help помощь)\n\n"
+    "💬 Ниже вы сможете найти список всех измененных команд. "
+    "На одну команду можно устанавливать только одну ассоциацию.\n\n"
+    "❗️ Чтобы удалить ассоциацию для команды, достаточно написать /cmd команда, тем самым вы удалите её. "
+    "(Пример: /cmd help)"
+)
+ALIAS_RE = re.compile(r"^[0-9a-zа-яё_+-]{1,32}$")
+SUBCOMMANDS = {
+    "list", "список", "enable", "on", "вкл", "включить", "disable", "off", "выкл", "отключить",
+    "perm", "право", "cooldown", "кулдаун", "пауза", "reset", "сброс", "настройки",
+}
+
 CMD_USAGE = (
     "Использование:\n"
     "/команда список — изменённые команды в беседе\n"
@@ -103,11 +117,66 @@ CMD_USAGE = (
 )
 
 
+async def _show_aliases(ctx: Ctx) -> None:
+    rows = await ctx.bot.repo.list_aliases(ctx.peer_id)
+    lines = [ASSOC_INFO, ""]
+    if rows:
+        lines.append("Изменённые команды:")
+        for r in rows:
+            cmd = ctx.bot.registry.commands.get(r["command"])
+            title = cmd.primary if cmd else "/" + r["command"]
+            lines.append(f"• {title} → /{r['alias']}")
+    else:
+        lines.append("Изменённых команд пока нет.")
+    lines.append("\n⚙️ Включение, отключение и права команд: /cmd настройки")
+    await ctx.reply("\n".join(lines))
+
+
+async def _set_alias(ctx: Ctx) -> None:
+    bot = ctx.bot
+    words = [w.lstrip("/") for w in ctx.args]
+    cmd, used = _longest(words, bot.registry.get, max_words=3)
+    if cmd is None:
+        raise UserError(f"Команда «{ctx.args[0]}» не найдена. Пример: /cmd help помощь")
+    rest = words[used:]
+    current = await bot.repo.get_override(ctx.peer_id, cmd.name)
+    old_alias = current["alias"] if current is not None else None
+    if not rest:
+        if not old_alias:
+            raise UserError(f"У команды {cmd.primary} нет ассоциации.")
+        await bot.repo.set_override(ctx.peer_id, cmd.name, "alias", None, ctx.user_id)
+        await log(ctx, None, {"command": cmd.name, "alias": None}, command="cmd.alias")
+        await ctx.reply(f"Ассоциация /{old_alias} для команды {cmd.primary} удалена.")
+        return
+    if len(rest) > 1:
+        raise UserError("Новое название — одно слово. Пример: /cmd help помощь")
+    alias = rest[0].lower()
+    if not ALIAS_RE.match(alias):
+        raise UserError("Название: до 32 символов — буквы, цифры, _ - +, без пробелов.")
+    taken = bot.registry.get(alias)
+    if taken is not None and taken.name != cmd.name:
+        raise UserError(f"Название /{alias} уже занято командой {taken.primary}.")
+    owner = await bot.repo.command_by_alias(ctx.peer_id, alias)
+    if owner is not None and owner != cmd.name:
+        other = bot.registry.commands.get(owner)
+        raise UserError(f"Название /{alias} уже занято ассоциацией команды {other.primary if other else owner}.")
+    await bot.repo.set_override(ctx.peer_id, cmd.name, "alias", alias, ctx.user_id)
+    await log(ctx, None, {"command": cmd.name, "alias": alias}, command="cmd.alias")
+    replaced = f" (вместо /{old_alias})" if old_alias and old_alias != alias else ""
+    await ctx.reply(f"Готово: теперь команду {cmd.primary} можно вызвать как /{alias}{replaced}.")
+
+
 async def cmd_cmd(ctx: Ctx) -> None:
     bot = ctx.bot
     sub = ctx.args[0].lower() if ctx.args else ""
-    if sub in ("", "help", "помощь"):
+    if not sub:
+        await _show_aliases(ctx)
+        return
+    if sub == "настройки":
         await ctx.reply(CMD_USAGE)
+        return
+    if sub not in SUBCOMMANDS:
+        await _set_alias(ctx)
         return
     if sub in ("list", "список"):
         rows = await bot.repo.list_overrides(ctx.peer_id)
@@ -213,7 +282,7 @@ def register(bot: "Bot") -> None:
             "настройки беседы", "[название] [значение]",
             extra_perms=("settings.edit",), **adm)
     command(bot, "cmd", ("cmd", "команда"), "cmd.manage", cmd_cmd,
-            "включить, отключить или настроить команду", "вкл/выкл/право/пауза/сброс <команда>", **adm)
+            "свои названия (ассоциации) для команд и их настройки", "[команда] [новое_название]", **adm)
     command(bot, "pin", ("pin", "закреп", "пин"), "pin.use", cmd_pin, "закрепить сообщение (ответом)",
             needs_bot_admin=True, **adm)
     command(bot, "unpin", ("unpin", "откреп", "анпин"), "pin.use", cmd_unpin, "открепить сообщение",

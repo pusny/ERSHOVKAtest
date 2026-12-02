@@ -77,6 +77,9 @@ class FakeVK:
     async def users_get(self, ids):
         return {i: f"User{i}" for i in ids}
 
+    async def users_info(self, ids):
+        return {i: (f"User{i}", f"user{i}") for i in ids}
+
     def last(self) -> str:
         return self.sent[-1][1] if self.sent else ""
 

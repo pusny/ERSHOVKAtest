@@ -165,7 +165,7 @@ class VK:
 
     async def get_members(self, peer_id: int) -> dict:
         """messages.getConversationMembers — доступно только если бот администратор беседы."""
-        return await self.api.call("messages.getConversationMembers", peer_id=peer_id, fields="first_name,last_name")
+        return await self.api.call("messages.getConversationMembers", peer_id=peer_id, fields="first_name,last_name,screen_name")
 
     async def restrict(self, peer_id: int, user_id: int, read_only: bool, seconds: int | None = None) -> None:
         """Ограничение на отправку сообщений (режим «только чтение»)."""
@@ -190,11 +190,16 @@ class VK:
                     result[int(pid)] = item
         return result
 
-    async def users_get(self, user_ids: list[int]) -> dict[int, str]:
-        names: dict[int, str] = {}
+    async def users_info(self, user_ids: list[int]) -> dict[int, tuple[str, str | None]]:
+        """ID -> (имя и фамилия, короткое имя/юзернейм)."""
+        info: dict[int, tuple[str, str | None]] = {}
         ids = [u for u in user_ids if u > 0]
         for i in range(0, len(ids), 500):
-            resp = await self.api.call("users.get", user_ids=ids[i : i + 500])
+            resp = await self.api.call("users.get", user_ids=ids[i : i + 500], fields="screen_name")
             for user in resp or []:
-                names[int(user["id"])] = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip()
-        return names
+                name = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip()
+                info[int(user["id"])] = (name, user.get("screen_name"))
+        return info
+
+    async def users_get(self, user_ids: list[int]) -> dict[int, str]:
+        return {uid: name for uid, (name, _) in (await self.users_info(user_ids)).items()}

@@ -61,9 +61,9 @@ def test_roles_hierarchy_and_warn_sanction(bot):
     invite_bot(bot)
     grant_admin(bot)
     run(bot, message("привет", from_id=MEMBER))
-    run(bot, message("/role 30 moderator", from_id=INVITER))
-    assert "получает роль «модератор»" in bot.vk.last()
-    # модератор не может модерировать владельца
+    run(bot, message("/role 30 гтс", from_id=INVITER))
+    assert "получает роль «ГТС»" in bot.vk.last()
+    # ГТС не может модерировать владельца
     run(bot, message("/warn 10", from_id=MOD))
     assert "выше или равной" in bot.vk.last()
     # три варна -> мут по умолчанию
@@ -126,7 +126,9 @@ def test_global_owner_and_networks_and_settings(bot):
     assert "отключена" in bot.vk.last()
     run(bot, message("/project site https://example.com", from_id=INVITER))
     run(bot, message("/project", from_id=INVITER))
-    assert "site — https://example.com" in bot.vk.last()
+    assert "Нажмите на проект" in bot.vk.last()
+    _press(bot, INVITER, bot.vk.sent[-1][2], "site")
+    assert "• site — https://example.com" in bot.vk.edits[-1][2]
     run(bot, message("/help", from_id=MEMBER))  # без роли (strict) help всё равно доступен
     assert "Справка бота" in bot.vk.last()
 
@@ -195,7 +197,7 @@ def test_role_create_with_priority(bot):
     run(bot, message("/роль создать стажёр", from_id=INVITER))
     assert "приоритет 20" in bot.vk.last()
     run(bot, message("/роль создать босс 100", from_id=INVITER))  # владелец беседы — уровень 100
-    assert "от 1 до 99" in bot.vk.last()
+    assert "от 1 до 89" in bot.vk.last()
     run(bot, message("/роль создать 65", from_id=INVITER))
     assert "не только цифры" in bot.vk.last()
 
@@ -207,13 +209,13 @@ def test_help_inline_buttons(bot):
     kb = bot.vk.sent[-1][2]
     labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
     assert labels == [
-        "Участник", "ЗГА", "ГА", "ГТС", "ЗГТС", "СА", "ЗСА", "Руководитель", "Владелец",
+        "Пользователь", "ЗГА", "ГА", "ГТС", "ЗГТС", "ЗСА", "СА", "Руководитель", "Владелец",
     ]
     assert len(labels) <= 10 and len(kb["buttons"]) <= 6
     # уровень ГА: новые команды сверху, ниже — всё доступное с младших уровней
     _press(bot, INVITER, kb, "ГА")
     ga = bot.vk.edits[-1][2]
-    assert "ГА — уровень 30" in ga
+    assert "ГА — приоритет 30" in ga
     new_part, old_part = ga.split("Также доступно:")
     assert "🆕 Новое на этом уровне:" in new_part
     assert "/мут —" in new_part and "/размут —" in new_part and "/разварн —" in new_part
@@ -267,15 +269,15 @@ def test_levels_roles(bot):
         (PEER,)))
     run(bot, message("/роль сброс руководитель", from_id=INVITER))
     role = bot.loop.run_until_complete(bot.repo.get_role(PEER, "руководитель"))
-    assert role["priority"] == 90 and role["is_system"] == 1
+    assert role["priority"] == 80 and role["is_system"] == 1
     run(bot, message("/роли", from_id=INVITER))
     roles_list = bot.vk.last()
-    assert "💎СА — уровень 60" in roles_list and "🎖ЗГА — уровень 20" in roles_list
+    assert "🛡️СА — приоритет 70" in roles_list and "🎖ЗГА — приоритет 20" in roles_list
     assert "Права:" not in roles_list  # короткий список без прав
     run(bot, message("/роли га", from_id=INVITER))
-    assert "🔰ГА — уровень 30" in bot.vk.last() and "мут" in bot.vk.last()
+    assert "🔰ГА — приоритет 30" in bot.vk.last() and "мут" in bot.vk.last()
     run(bot, message("/роли зам спец администратора", from_id=INVITER))
-    assert "ЗСА — уровень 70" in bot.vk.last()
+    assert "ЗСА — приоритет 60" in bot.vk.last()
 
 
 def test_interface_is_russian(bot):
@@ -288,16 +290,17 @@ def test_interface_is_russian(bot):
     assert not re.search(r"^/[a-z]", help_text, re.M), "в справке не должно быть английских команд"
     run(bot, message("/роли", from_id=INVITER))
     roles_text = bot.vk.last()
-    assert "Администратор" in roles_text and "Модератор" in roles_text
+    assert "Владелец" in roles_text and "Руководитель" in roles_text and "Пользователь" in roles_text
+    assert "Модератор" not in roles_text and "Администратор" not in roles_text
     assert "moderation." not in roles_text and "admin" not in roles_text
-    run(bot, message("/роли модератор", from_id=INVITER))
+    run(bot, message("/роли гтс", from_id=INVITER))
     assert "кик" in bot.vk.last() and "moderation." not in bot.vk.last()
     run(bot, message("/роли владелец", from_id=INVITER))
     assert "Права: все" in bot.vk.last()
     # русский ввод ролей и прав
-    run(bot, message("/роль 30 модератор", from_id=INVITER))
-    assert "получает роль «модератор»" in bot.vk.last()
-    run(bot, message("/роль право модератор +бан -варн", from_id=INVITER))
+    run(bot, message("/роль 30 гтс", from_id=INVITER))
+    assert "получает роль «ГТС»" in bot.vk.last()
+    run(bot, message("/роль право гтс +бан -варн", from_id=INVITER))
     assert "Добавлены: бан" in bot.vk.last() and "Удалены: варн" in bot.vk.last()
     # русские настройки
     run(bot, message("/настройки наказание за варны бан", from_id=INVITER))
@@ -310,7 +313,7 @@ def test_interface_is_russian(bot):
     run(bot, message("/правила", from_id=MEMBER))
     assert "Не спамить и не флудить" in bot.vk.last()
     # права из нескольких слов
-    run(bot, message("/роль право модератор +выдача ролей +список банов -кик", from_id=INVITER))
+    run(bot, message("/роль право гтс +выдача ролей +сброс всех ников -кик", from_id=INVITER))
     text = bot.vk.last()
     assert "Добавлены: выдача ролей" in text and "Удалены: кик" in text
     run(bot, message("/роли", from_id=INVITER))
@@ -370,8 +373,8 @@ def test_staff_list_with_emoji(bot):
     text = bot.vk.last()
     assert text.startswith("Админы беседы")
     lines = text.splitlines()
-    assert lines[2] == "[id10|User10] - 🥑Владелец"
-    assert lines[3] == "[id20|User20] - 🔥Руководитель"
+    assert lines[2] == "[id10|User10] - 🔱Владелец"
+    assert lines[3] == "[id20|User20] - ⚜️Руководитель"
     assert lines[4] == "[id30|User30] - 🎖ЗГА"
 
 
@@ -393,3 +396,68 @@ def test_main_keyboard(bot):
     assert "Статистика" in bot.vk.last()
     run(bot, message("/кнопки", from_id=INVITER))
     assert bot.vk.sent[-1][2] == main_keyboard()
+
+
+def test_stats_card(bot):
+    invite_bot(bot)
+    # участника 20 пригласил владелец беседы (10)
+    run(bot, message(from_id=INVITER, action={"type": "chat_invite_user", "member_id": MEMBER}))
+    run(bot, message("/ник Менеджер", from_id=MEMBER))
+    run(bot, message("/статс", from_id=MEMBER))
+    lines = bot.vk.last().splitlines()
+    assert lines[0] == "Статистика 📊"
+    assert lines[2] == "[id20|User20]"
+    assert lines[3] == "Роль: ♨️Пользователь"
+    assert lines[4] == "Кто пригласил: @user10"
+    assert lines[5].startswith("Активность: ") and "нет данных" not in lines[5]
+    assert lines[6] == "Никнейм: Менеджер"
+    assert lines[7] == "Сообщения: 2"
+    run(bot, message("/статс", from_id=INVITER))
+    assert "Роль: 🔱Владелец" in bot.vk.last()
+    # вход по ссылке
+    run(bot, message(from_id=MOD, action={"type": "chat_invite_user_by_link"}))
+    run(bot, message("/статс 30", from_id=INVITER))
+    assert "Кто пригласил: по ссылке" in bot.vk.last()
+
+
+def test_command_aliases(bot):
+    invite_bot(bot)
+    run(bot, message("/cmd", from_id=INVITER))
+    assert bot.vk.last().startswith("🔔 Здесь вы сможете устанавливать") and "Изменённых команд пока нет." in bot.vk.last()
+    run(bot, message("/cmd help справка", from_id=INVITER))
+    assert "можно вызвать как /справка" in bot.vk.last()
+    run(bot, message("/справка", from_id=INVITER))
+    assert "Справка бота" in bot.vk.last()
+    run(bot, message("/cmd help помощь", from_id=INVITER))  # пример из описания: заменяет прежнюю
+    assert "(вместо /справка)" in bot.vk.last()
+    run(bot, message("/справка", from_id=INVITER))
+    assert "Неизвестная команда" in bot.vk.last()
+    run(bot, message("/cmd топ кик", from_id=INVITER))  # занято другой командой
+    assert "занято командой /кик" in bot.vk.last()
+    run(bot, message("/cmd сетка вход вход", from_id=INVITER))
+    run(bot, message("/cmd", from_id=INVITER))
+    assert "• /хелп → /помощь" in bot.vk.last() and "• /сетка вход → /вход" in bot.vk.last()
+    run(bot, message("/cmd help", from_id=INVITER))
+    assert "Ассоциация /помощь для команды /хелп удалена" in bot.vk.last()
+    run(bot, message("/cmd выкл топ", from_id=INVITER))  # прежние подкоманды работают
+    assert "отключена" in bot.vk.last()
+
+
+def test_retired_roles_migration(bot):
+    from app.core.permissions import ROLES_VERSION
+
+    invite_bot(bot)
+    repo = bot.repo
+    loop = bot.loop
+    # имитируем беседу со старой версией ролей: модератор с участником, админ без участников
+    mod_id = loop.run_until_complete(repo.create_role(PEER, "moderator", "старый", 50, None, ["moderation.kick"], True))
+    loop.run_until_complete(repo.create_role(PEER, "admin", "старый", 80, None, ["*"], True))
+    loop.run_until_complete(repo.grant_role(PEER, MEMBER, mod_id, INVITER))
+    loop.run_until_complete(repo.set_state(f"roles_v:{PEER}", "1"))
+    bot.access._synced.clear()
+    run(bot, message("привет", from_id=MOD))
+    assert loop.run_until_complete(repo.get_role(PEER, "admin")) is None
+    moderator = loop.run_until_complete(repo.get_role(PEER, "moderator"))
+    assert moderator is not None and moderator["is_system"] == 0  # участник роль не потерял
+    assert loop.run_until_complete(repo.get_role(PEER, "owner"))["priority"] == 90
+    assert loop.run_until_complete(repo.get_state(f"roles_v:{PEER}")) == ROLES_VERSION

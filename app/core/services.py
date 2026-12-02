@@ -33,17 +33,21 @@ class UserService:
         if not ids:
             return
         known = await self.bot.repo.get_users(ids)
-        missing = [u for u in ids if u not in known or not known[u]["display_name"]]
+        missing = [
+            u for u in ids
+            if u not in known or not known[u]["display_name"] or not known[u]["screen_name"]
+        ]
         if not missing:
             return
         try:
-            names = await self.bot.vk.users_get(missing)
+            info = await self.bot.vk.users_info(missing)
         except VKAPIError as exc:
             log.warning("users.get: %s", exc)
-            names = {}
+            info = {}
         owners = self.bot.config.bot_owner_ids
         for uid in missing:
-            await self.bot.repo.upsert_user(uid, names.get(uid), uid in owners)
+            name, screen = info.get(uid, (None, None))
+            await self.bot.repo.upsert_user(uid, name, uid in owners, screen)
 
     async def labels(self, peer_id: int | None, user_ids: Iterable[int]) -> dict[int, str]:
         ids = {int(u) for u in user_ids}
@@ -294,10 +298,14 @@ class AdminWatcher:
         owners = bot.config.bot_owner_ids
         for p in profiles:
             name = f"{p.get('first_name', '')} {p.get('last_name', '')}".strip() or None
-            await bot.repo.upsert_user(int(p["id"]), name, int(p["id"]) in owners)
+            await bot.repo.upsert_user(int(p["id"]), name, int(p["id"]) in owners, p.get("screen_name"))
         present = [int(i["member_id"]) for i in items if int(i.get("member_id", 0)) > 0]
         admins = [int(i["member_id"]) for i in items if int(i.get("member_id", 0)) > 0 and (i.get("is_admin") or i.get("is_owner"))]
-        await bot.repo.sync_members(peer_id, present, admins)
+        invited = {
+            int(i["member_id"]): int(i["invited_by"])
+            for i in items if int(i.get("member_id", 0)) > 0 and i.get("invited_by")
+        }
+        await bot.repo.sync_members(peer_id, present, admins, invited)
 
         # Если бот был добавлен до появления БД — владельцем в боте становится создатель беседы.
         if conv["bot_owner_user_id"] is None:
