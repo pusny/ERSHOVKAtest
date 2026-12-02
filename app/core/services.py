@@ -97,6 +97,7 @@ Renderer = Callable[["Bot", int, int, str, int, int], Awaitable[tuple[str, list[
 class _Page:
     permission: str
     render: Renderer
+    empty_text: str | None = None
 
 
 class Pager:
@@ -104,8 +105,8 @@ class Pager:
         self.bot = bot
         self.renderers: dict[str, _Page] = {}
 
-    def register(self, name: str, permission: str, render: Renderer) -> None:
-        self.renderers[name] = _Page(permission, render)
+    def register(self, name: str, permission: str, render: Renderer, empty_text: str | None = None) -> None:
+        self.renderers[name] = _Page(permission, render, empty_text)
 
     async def _build(self, name: str, peer_id: int, viewer: int, arg: str, page: int) -> tuple[str, dict | None]:
         spec = self.renderers[name]
@@ -115,7 +116,7 @@ class Pager:
         page = min(max(1, page), pages)
         header, lines, total = await spec.render(self.bot, peer_id, viewer, arg, (page - 1) * size, size)
         if not lines:
-            return header + "\n\nСписок пуст.", None
+            return spec.empty_text or header + "\n\nСписок пуст.", None
         text = header + "\n\n" + "\n".join(lines)
         if pages > 1:
             text += f"\n\nСтраница {page}/{pages} · всего: {total}"

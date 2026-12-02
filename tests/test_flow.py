@@ -337,3 +337,14 @@ def test_duplicate_event_ignored(bot):
     n = len(bot.vk.sent)
     run(bot, upd)
     assert len(bot.vk.sent) == n
+
+
+def test_nick_list_format(bot):
+    invite_bot(bot)
+    run(bot, message("/ники", from_id=INVITER))
+    assert bot.vk.last() == "Не найдено пользователей с никами."
+    run(bot, message("/ник Менеджер", from_id=INVITER))
+    run(bot, message("/ники", from_id=INVITER))
+    text = bot.vk.last()
+    assert "[id10|User10] - Менеджер" in text
+    assert "ID 10" not in text and "1." not in text

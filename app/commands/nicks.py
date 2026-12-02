@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..core.context import Ctx
 from ..core.errors import UserError
-from ..core.parsing import nick_key, validate_nick
+from ..core.parsing import clean_label, nick_key, validate_nick
 from .common import check_hierarchy, command, log, mention
 
 if TYPE_CHECKING:
@@ -62,7 +62,15 @@ async def cmd_rnick(ctx: Ctx) -> None:
 
 async def render_nlist(bot: "Bot", peer_id: int, viewer: int, arg: str, offset: int, limit: int):
     rows, total = await bot.repo.list_nicks(peer_id, offset, limit)
-    lines = [f"{offset + i}. [id{r['user_id']}|{r['nick']}] — ID {r['user_id']}" for i, r in enumerate(rows, 1)]
+    ids = [r["user_id"] for r in rows]
+    await bot.users.ensure(ids)
+    users = await bot.repo.get_users(ids)
+    lines = []
+    for r in rows:
+        user = users.get(r["user_id"])
+        name = clean_label(user["display_name"]) if user and user["display_name"] else "Пользователь"
+        # Имя — ссылка на профиль (без уведомления), затем ник: «Никита Романов - Менеджер».
+        lines.append(f"[id{r['user_id']}|{name}] - {r['nick']}")
     return f"Ники беседы ({total}):", lines, total
 
 
@@ -109,6 +117,6 @@ def register(bot: "Bot") -> None:
             "сбросить все ники", category="admin")
     command(bot, "nonick", ("nonick", "безника", "ноник"), "nick.nonick", cmd_nonick,
             "участники без ника", category="mod", cooldown=5)
-    bot.pager.register("nlist", "nick.list", render_nlist)
+    bot.pager.register("nlist", "nick.list", render_nlist, empty_text="Не найдено пользователей с никами.")
     bot.pager.register("nonick", "nick.nonick", render_nonick)
     bot.confirm.register("nick.reset_all", "nick.reset.all", confirm_reset_all)
