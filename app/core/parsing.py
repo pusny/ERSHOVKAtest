@@ -16,7 +16,8 @@ LINK_RE = re.compile(r"^(?:https?://)?(?:m\.)?vk\.(?:com|ru)/id(\d+)/?$", re.IGN
 BOT_SUFFIX_RE = re.compile(r"@(?:club|public)\d+$", re.IGNORECASE)
 LEADING_BOT_MENTION_RE = re.compile(r"^\s*\[(?:club|public)(\d+)\|[^\]]*\][,:\s]*", re.IGNORECASE)
 
-PROJECT_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+# Название проекта: русские и латинские буквы, цифры, пробел, _ - . (до 32 символов)
+PROJECT_KEY_RE = re.compile(r"^[0-9A-Za-zА-Яа-яЁё _.-]{1,32}$")
 ROLE_NAME_RE = re.compile(r"^[0-9a-zа-яё_]{2,32}$")
 PERM_RE = re.compile(r"^(\*|[a-z0-9_]+(\.[a-z0-9_]+)*(\.\*)?)$")
 NETWORK_NAME_RE = re.compile(r"^[\w-]{2,32}$", re.UNICODE)

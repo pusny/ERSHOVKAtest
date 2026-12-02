@@ -52,11 +52,14 @@ async def cmd_project(ctx: Ctx) -> None:
         await ctx.reply(PROJECTS_PROMPT, keyboard=_projects_keyboard(projects))
         return
 
-    key = args[0]
-    if not PROJECT_KEY_RE.match(key):
-        raise UserError("Название проекта: 1–32 символа, латиница, цифры, _ и -.")
+    # Последнее слово — ссылка или «-» (удалить); всё, что перед ним, — название (можно из нескольких слов).
+    last = args[-1]
+    is_action = len(args) > 1 and (last == "-" or "://" in last or last.lower().startswith("www."))
+    key = " ".join(args[:-1] if is_action else args).strip()
+    if not PROJECT_KEY_RE.match(key) or not key.strip(" _.-"):
+        raise UserError("Название проекта: до 32 символов — буквы (русские или латинские), цифры, пробел, _ - .")
 
-    if len(args) == 1:
+    if not is_action:
         project = await bot.repo.get_project(ctx.peer_id, key)
         if not project:
             raise UserError(f"Проект «{key}» не найден.")
@@ -64,17 +67,15 @@ async def cmd_project(ctx: Ctx) -> None:
         return
 
     ctx.require("project.manage")
-    if len(args) > 2:
-        raise UserError("Использование: /проект <название> <ссылка> или /проект <название> -")
 
-    if args[1] == "-":
+    if last == "-":
         if not await bot.repo.delete_project(ctx.peer_id, key):
             raise UserError(f"Проект «{key}» не найден.")
         await log(ctx, None, {"key": key, "op": "delete"})
         await ctx.reply(f"Ссылка проекта «{key}» удалена.")
         return
 
-    url = validate_url(args[1], bot.config.project_url_max_length)
+    url = validate_url(last, bot.config.project_url_max_length)
     created = await bot.repo.set_project(ctx.peer_id, key, url, ctx.user_id)
     await log(ctx, None, {"key": key, "url": url, "op": "create" if created else "update"})
     await ctx.reply(f"Ссылка проекта «{key}» {'добавлена' if created else 'обновлена'}.")

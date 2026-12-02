@@ -517,3 +517,23 @@ def test_stats_without_photo_scope(bot, caplog):
     run(bot, message("/статс", from_id=INVITER))
     assert not calls and bot.vk.last().startswith("Статистика 📊")
     user_mod._photo_scope_retry_at = 0.0
+
+
+def test_projects_russian_names(bot):
+    invite_bot(bot)
+    run(bot, message("/проект Наш форум https://forum.ershovka.online", from_id=INVITER))
+    assert "Ссылка проекта «Наш форум» добавлена" in bot.vk.last()
+    run(bot, message("/проект ВК https://vk.com/ershovka", from_id=INVITER))
+    run(bot, message("/проект вк https://vk.com/ershovka2", from_id=INVITER))  # без учёта регистра — обновление
+    assert "«вк» обновлена" in bot.vk.last()
+    run(bot, message("/проект", from_id=INVITER))
+    labels = [b["action"]["label"] for row in bot.vk.sent[-1][2]["buttons"] for b in row]
+    assert labels == ["ВК", "Наш форум"]
+    _press(bot, INVITER, bot.vk.sent[-1][2], "Наш форум")
+    assert "• Наш форум — https://forum.ershovka.online" in bot.vk.edits[-1][2]
+    run(bot, message("/проект наш форум", from_id=INVITER))
+    assert "https://forum.ershovka.online" in bot.vk.last()
+    run(bot, message("/проект НАШ ФОРУМ -", from_id=INVITER))
+    assert "удалена" in bot.vk.last()
+    run(bot, message("/проект плохое#имя https://x.ru", from_id=INVITER))
+    assert "Название проекта" in bot.vk.last()

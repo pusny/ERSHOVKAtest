@@ -614,9 +614,12 @@ class Repo:
         return await self.db.fetchall("SELECT * FROM projects WHERE conversation_id=? ORDER BY key", (peer_id,))
 
     async def get_project(self, peer_id: int, key: str) -> Row | None:
-        return await self.db.fetchone(
-            "SELECT * FROM projects WHERE conversation_id=? AND lower(key)=lower(?)", (peer_id, key)
-        )
+        # Сравнение без учёта регистра в Python: lower() в SQLite не понимает кириллицу.
+        wanted = " ".join(key.split()).casefold()
+        for row in await self.list_projects(peer_id):
+            if " ".join(row["key"].split()).casefold() == wanted:
+                return row
+        return None
 
     async def set_project(self, peer_id: int, key: str, url: str, by: int) -> bool:
         existing = await self.get_project(peer_id, key)
@@ -633,8 +636,11 @@ class Repo:
         return True
 
     async def delete_project(self, peer_id: int, key: str) -> bool:
+        existing = await self.get_project(peer_id, key)
+        if existing is None:
+            return False
         cur = await self.db.execute(
-            "DELETE FROM projects WHERE conversation_id=? AND lower(key)=lower(?)", (peer_id, key)
+            "DELETE FROM projects WHERE conversation_id=? AND key=?", (peer_id, existing["key"])
         )
         return cur.rowcount > 0
 
