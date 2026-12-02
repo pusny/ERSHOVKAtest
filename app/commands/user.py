@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING
 
 from ..core import sanctions
 from ..core.context import Ctx
 from ..core.errors import UserError
+from ..vk import VKAPIError
 from ..core.i18n import role_button, role_emoji
 from ..core.main_keyboard import main_keyboard
 from ..core.parsing import clean_label, safe_text
@@ -27,6 +29,26 @@ TOP_TYPES = {
     "kicks": ("kicks", "по кикам"), "кики": ("kicks", "по кикам"),
     "bans": ("bans", "по банам"), "баны": ("bans", "по банам"),
 }
+
+
+# 15 — «нет доступа к методу с текущими правами», 27 — метод недоступен для ключа сообщества.
+NO_PHOTO_SCOPE_CODES = {15, 27}
+PHOTO_SCOPE_HINT = (
+    "Статистика отправлена текстом: у ключа доступа сообщества нет права «фотографии». "
+    "ВК → сообщество → Управление → Работа с API → Ключи доступа: создайте ключ с правами "
+    "«сообщения сообщества», «управление сообществом» и «фотографии», вставьте его в VK_TOKEN и перезапустите бота."
+)
+_PHOTO_RETRY_SECONDS = 600
+_photo_scope_retry_at = 0.0
+
+
+class _SkipCard(Exception):
+    pass
+
+
+def _remember_no_photo_scope() -> None:
+    global _photo_scope_retry_at
+    _photo_scope_retry_at = time.monotonic() + _PHOTO_RETRY_SECONDS
 
 
 def _plain_inviter(text: str) -> str:
@@ -72,7 +94,11 @@ async def cmd_stats(ctx: Ctx) -> None:
     messages = member["messages_count"] if member else 0
 
     # Картинка-карточка; если что-то пошло не так — текстовый вариант ниже.
+    # Без права «фотографии» у ключа сообщества загрузка невозможна — не пытаемся каждый раз.
+    photos_ok = time.monotonic() >= _photo_scope_retry_at
     try:
+        if not photos_ok:
+            raise _SkipCard()
         card = StatsCard(
             name=name,
             role=role_button(top_role) if top_role else "Без роли",
@@ -86,6 +112,14 @@ async def cmd_stats(ctx: Ctx) -> None:
         attachment = await bot.vk.upload_message_photo(peer, png, "stats.png")
         await ctx.reply("", attachment=attachment)
         return
+    except _SkipCard:
+        pass
+    except VKAPIError as exc:
+        if exc.code in NO_PHOTO_SCOPE_CODES:
+            _remember_no_photo_scope()
+            log.warning(PHOTO_SCOPE_HINT, extra={"data": {"code": exc.code, "method": exc.method}})
+        else:
+            log.warning("Не удалось отправить карточку статистики, отправляю текст: %s", exc)
     except Exception:  # noqa: BLE001
         log.warning("Не удалось отправить карточку статистики, отправляю текст", exc_info=True)
 

@@ -477,3 +477,31 @@ def test_retired_roles_migration(bot):
     assert moderator is not None and moderator["is_system"] == 0  # участник роль не потерял
     assert loop.run_until_complete(repo.get_role(PEER, "owner"))["priority"] == 90
     assert loop.run_until_complete(repo.get_state(f"roles_v:{PEER}")) == ROLES_VERSION
+
+
+def test_stats_without_photo_scope(bot, caplog):
+    import app.commands.user as user_mod
+    from app.vk import VKAPIError
+
+    async def no_scope(*a, **k):
+        raise VKAPIError(15, "Access denied: no access to call this method", "photos.getMessagesUploadServer")
+
+    invite_bot(bot)
+    bot.vk.upload_message_photo = no_scope
+    user_mod._photo_scope_retry_at = 0.0
+    with caplog.at_level("WARNING"):
+        run(bot, message("/статс", from_id=INVITER))
+    assert bot.vk.last().startswith("Статистика 📊")
+    assert any("нет права «фотографии»" in r.getMessage() for r in caplog.records)
+    assert not any(r.exc_info for r in caplog.records)
+    # следующие 10 минут картинку не пытаемся — сразу текст
+    calls = []
+
+    async def counting(*a, **k):
+        calls.append(1)
+        return "photo-1_1"
+
+    bot.vk.upload_message_photo = counting
+    run(bot, message("/статс", from_id=INVITER))
+    assert not calls and bot.vk.last().startswith("Статистика 📊")
+    user_mod._photo_scope_retry_at = 0.0
