@@ -35,8 +35,8 @@ USAGE = (
     "/роль право <роль> +<право> -<право> … — изменить права роли\n"
     "/роль приоритет <роль> <число> — уровень роли\n"
     "/роль сброс <системная роль> — вернуть права и уровень по умолчанию\n\n"
-    "Уровни: ЗГА, ГА, ГТС, ЗГТС, Спец администратор, Зам спец администратора, Руководитель, Владелец.\n"
-    "Пример: /роль @имя спец администратор\n"
+    "Уровни: ЗГА, ГА, ГТС, ЗГТС, СА, ЗСА, Руководитель, Владелец.\n"
+    "Пример: /роль @имя са\n"
     "Список прав: /списокправ"
 )
 
@@ -249,19 +249,26 @@ async def _grant_or_revoke(ctx: Ctx) -> None:
 
 
 async def cmd_roles(ctx: Ctx) -> None:
+    """Без аргумента — короткий список ролей; с ролью — её права: /роли га."""
     repo = ctx.bot.repo
+    if ctx.args:
+        role = await _role_or_error(ctx, " ".join(ctx.args))
+        perms = (await repo.role_perms([role["id"]]))[role["id"]]
+        codes = perm_codes(perms)
+        lines = [
+            f"{role_emoji(role['name'])}{role_button(role['name'])} — уровень {role['priority']}",
+            role["description"] or "без описания",
+            "",
+            "Права: " + (", ".join(codes) if codes else "нет"),
+            "\nОписание прав: /списокправ",
+        ]
+        await ctx.reply("\n".join(lines))
+        return
     roles = await repo.list_roles(ctx.peer_id)
-    perms = await repo.role_perms([r["id"] for r in roles])
-    lines = ["Роли беседы:"]
+    lines = ["Роли беседы (от старших к младшим):", ""]
     for r in roles:
-        tag = " [системная]" if r["is_system"] else ""
-        key = f"{r['name']}, " if role_title(r["name"]).lower() != r["name"] and r["name"] not in ("owner", "admin", "moderator", "member") else ""
-        lines.append(
-            f"\n• {role_button(r['name'])} ({key}уровень {r['priority']}){tag} — {r['description'] or 'без описания'}"
-        )
-        codes = perm_codes(perms.get(r["id"], set()))
-        lines.append("  Права: " + (", ".join(codes) if codes else "нет"))
-    lines.append("\nОписание прав: /списокправ")
+        lines.append(f"{role_emoji(r['name'])}{role_button(r['name'])} — уровень {r['priority']}")
+    lines.append("\nПрава роли: /роли <роль>, например /роли га")
     await ctx.reply("\n".join(lines))
 
 
@@ -343,7 +350,8 @@ def register(bot: "Bot") -> None:
     command(bot, "role", ("role", "роль"), "roles.manage", cmd_role,
             "выдать или снять роль; создать, удалить, право, приоритет, сброс", "<цель> <роль или -роль>",
             category="admin", extra_perms=("roles.edit",))
-    command(bot, "roles", ("roles", "роли"), "roles.view", cmd_roles, "роли беседы и их права", cooldown=3)
+    command(bot, "roles", ("roles", "роли"), "roles.view", cmd_roles, "роли беседы; права роли — /роли <роль>",
+            "[роль]", cooldown=3)
     command(bot, "perms", ("perms", "списокправ", "праваролей"), "roles.view", cmd_perms,
             "все права с описанием", cooldown=3)
     command(bot, "rights", ("rights", "права"), "rights.view", cmd_rights,

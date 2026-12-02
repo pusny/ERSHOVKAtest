@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..core.context import Ctx
 from ..core.errors import UserError
-from ..core.i18n import perm_code, role_button
+from ..core.i18n import perm_code, role_button, role_emoji
 from ..core.permissions import HELP_LEVELS, SYSTEM_ROLES, node_matches
 from ..core.registry import Command
 from ..vk import PEER_OFFSET
@@ -24,6 +24,8 @@ CATEGORIES = [
 ]
 CATEGORY_TITLES = dict(CATEGORIES)
 PER_PAGE = 6
+# Кнопок новых команд на странице уровня (VK: не больше 10 кнопок в сообщении).
+LEVEL_BUTTONS = 8
 
 TARGET_HINT = "Цель — ответ на сообщение, упоминание через @ или ID пользователя."
 
@@ -129,7 +131,7 @@ def _home(uid: int, bot_owner: bool) -> tuple[str, dict]:
         "📖 Справка бота",
         "",
         "Выберите уровень — покажу, какие команды на нём доступны.",
-        "Каждый следующий уровень может всё, что предыдущий, и больше.",
+        "На каждом уровне видны все доступные команды, включая команды младших уровней.",
         "",
         "Подробно о команде: /хелп <команда>, например /хелп мут",
     ]
@@ -169,31 +171,39 @@ def _command_page(
 
 
 async def _level_view(bot: "Bot", peer_id: int, key: str, page: int, uid: int) -> tuple[str, dict]:
+    """Все команды уровня: сначала новые для этого уровня, затем доступные с младших уровней."""
     by_level, priorities = await _level_commands(bot, peer_id)
     index = HELP_LEVELS.index(key)
     cmds = by_level[key]
-    title = role_button(key)
-    header = [f"📖 {title} — уровень {priorities[key]}", ""]
+    earlier: set[str] = set()
+    for k in HELP_LEVELS[:index]:
+        earlier |= {c.name for c in by_level[k]}
+    new = [c for c in cmds if c.name not in earlier] if index else []
+    rest = [c for c in cmds if c not in new]
+
+    def fmt(cmd: Command) -> str:
+        return f"{cmd.primary} — {cmd.description}"
+
+    lines = [f"📖 {role_emoji(key)}{role_button(key)} — уровень {priorities[key]}", f"Доступно команд: {len(cmds)}", ""]
+    if key == "owner":
+        lines += ["Все команды беседы без ограничений. Может назначать и снимать любые уровни.", ""]
+    if new:
+        lines.append("🆕 Новое на этом уровне:")
+        lines += [fmt(c) for c in new]
+        lines.append("")
+    if rest:
+        lines.append("Также доступно:" if index else "Команды:")
+        lines += [fmt(c) for c in rest]
+    buttons = new[:LEVEL_BUTTONS]
+    lines.append("\nПодробнее о команде: /хелп <команда>" + (" или кнопка ниже" if buttons else ""))
+
     back = {"v": "lvl", "r": key}
-    if index == 0:
-        header.append("Команды, доступные каждому участнику:")
-        shown = cmds
-    else:
-        prev_key = HELP_LEVELS[index - 1]
-        earlier: set[str] = set()
-        for k in HELP_LEVELS[:index]:
-            earlier |= {c.name for c in by_level[k]}
-        shown = [c for c in cmds if c.name not in earlier]
-        if {c.name for c in by_level[prev_key]} <= {c.name for c in cmds}:
-            header.append(f"Всё, что может «{role_button(prev_key)}», и ещё:")
-        else:
-            header.append("Команды этого уровня:")
-            shown = cmds
-        if not shown and key == "owner":
-            header[-1] = "Все команды беседы без ограничений. Может назначать и снимать любые уровни."
-        elif not shown:
-            header.append("новых команд нет.")
-    return _command_page(header, shown, page, uid, back)
+    rows = [
+        [_btn(c.primary, uid, v="cmd", n=c.name, b=back, p=1) for c in buttons[i : i + 2]]
+        for i in range(0, len(buttons), 2)
+    ]
+    rows.append([_btn("☰ Уровни", uid, "primary", v="home")])
+    return "\n".join(lines), inline(rows)
 
 
 def _section(groups: dict[str, list[Command]], cat: str, page: int, uid: int) -> tuple[str, dict]:

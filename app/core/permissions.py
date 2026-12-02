@@ -50,8 +50,8 @@ SYSTEM_ROLES: dict[str, tuple[int, str, list[str]]] = {
     "owner": (100, "Владелец беседы — все права", ["*"]),
     "руководитель": (90, "Руководитель: роли, команды, сетки", HEAD_PERMS),
     "admin": (80, "Администратор (выдаётся админам ВК): модерация, настройки, роли", ADMIN_PERMS),
-    "замспецадмин": (70, "Зам спец администратора: настройки, рассылка, сетки", ZAMSPEC_PERMS),
-    "спецадмин": (60, "Спец администратор: выдача ролей, проекты", SPEC_PERMS),
+    "замспецадмин": (70, "ЗСА (зам спец администратора): настройки, рассылка, сетки", ZAMSPEC_PERMS),
+    "спецадмин": (60, "СА (спец администратор): выдача ролей, проекты", SPEC_PERMS),
     "moderator": (50, "Модератор: кик, мут, варны, списки", MODERATOR_PERMS),
     "згтс": (45, "ЗГТС: баны", ZGTS_PERMS),
     "гтс": (40, "ГТС: кики, ники участникам, закреп", GTS_PERMS),
@@ -102,7 +102,13 @@ class AccessService:
     async def ensure_system_roles(self, peer_id: int) -> None:
         repo = self.bot.repo
         for name, (priority, description, perms) in SYSTEM_ROLES.items():
-            if await repo.get_role(peer_id, name) is None:
+            existing = await repo.get_role(peer_id, name)
+            if existing is not None:
+                # Описания системных ролей обновляются вместе с ботом (права не трогаем).
+                if existing["is_system"] and existing["description"] != description:
+                    await repo.set_role_description(existing["id"], description)
+                continue
+            if existing is None:
                 try:
                     await repo.create_role(peer_id, name, description, priority, None, perms, is_system=True)
                 except Exception:  # гонка с параллельным созданием — роль уже есть

@@ -207,18 +207,21 @@ def test_help_inline_buttons(bot):
     kb = bot.vk.sent[-1][2]
     labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
     assert labels == [
-        "Участник", "ЗГА", "ГА", "ГТС", "ЗГТС", "Спец администратор",
-        "Зам спец администратора", "Руководитель", "Владелец",
+        "Участник", "ЗГА", "ГА", "ГТС", "ЗГТС", "СА", "ЗСА", "Руководитель", "Владелец",
     ]
     assert len(labels) <= 10 and len(kb["buttons"]) <= 6
-    # уровень ГА: всё, что у ЗГА, и ещё мут/размут/разварн
+    # уровень ГА: новые команды сверху, ниже — всё доступное с младших уровней
     _press(bot, INVITER, kb, "ГА")
     ga = bot.vk.edits[-1][2]
-    assert "ГА — уровень 30" in ga and "Всё, что может «ЗГА», и ещё:" in ga
-    assert "/мут" in ga and "/размут" in ga and "/разварн" in ga and "/варн " not in ga
-    # уровень ЗГТС добавляет бан
+    assert "ГА — уровень 30" in ga
+    new_part, old_part = ga.split("Также доступно:")
+    assert "🆕 Новое на этом уровне:" in new_part
+    assert "/мут —" in new_part and "/размут —" in new_part and "/разварн —" in new_part
+    assert "/варн —" in old_part and "/хелп —" in old_part  # от ЗГА и участника
+    # уровень ЗГТС: бан новый, кик доступен с ГТС
     _press(bot, INVITER, kb, "ЗГТС")
-    assert "/бан" in bot.vk.edits[-1][2] and "/кик" not in bot.vk.edits[-1][2]
+    new_part, old_part = bot.vk.edits[-1][2].split("Также доступно:")
+    assert "/бан —" in new_part and "/кик —" in old_part
     # кнопка команды на странице уровня -> подробная справка
     from app.commands.help import _level_view
 
@@ -244,7 +247,7 @@ def test_levels_roles(bot):
     run(bot, message("привет", from_id=MEMBER))
     run(bot, message("привет", from_id=MOD))
     run(bot, message("/роль 30 спец администратор", from_id=INVITER))
-    assert "получает роль «Спец администратор»" in bot.vk.last()
+    assert "получает роль «СА»" in bot.vk.last()
     # спец администратор (60) выдаёт ГА (30) участнику
     run(bot, message("/роль 20 га", from_id=MOD))
     assert "получает роль «ГА»" in bot.vk.last()
@@ -266,8 +269,13 @@ def test_levels_roles(bot):
     role = bot.loop.run_until_complete(bot.repo.get_role(PEER, "руководитель"))
     assert role["priority"] == 90 and role["is_system"] == 1
     run(bot, message("/роли", from_id=INVITER))
-    assert "Спец администратор (спецадмин, уровень 60)" in bot.vk.last()
-    assert "ЗГА (уровень 20)" in bot.vk.last()
+    roles_list = bot.vk.last()
+    assert "💎СА — уровень 60" in roles_list and "🎖ЗГА — уровень 20" in roles_list
+    assert "Права:" not in roles_list  # короткий список без прав
+    run(bot, message("/роли га", from_id=INVITER))
+    assert "🔰ГА — уровень 30" in bot.vk.last() and "мут" in bot.vk.last()
+    run(bot, message("/роли зам спец администратора", from_id=INVITER))
+    assert "ЗСА — уровень 70" in bot.vk.last()
 
 
 def test_interface_is_russian(bot):
@@ -282,7 +290,10 @@ def test_interface_is_russian(bot):
     roles_text = bot.vk.last()
     assert "Администратор" in roles_text and "Модератор" in roles_text
     assert "moderation." not in roles_text and "admin" not in roles_text
-    assert "кик" in roles_text and "Права: все" in roles_text
+    run(bot, message("/роли модератор", from_id=INVITER))
+    assert "кик" in bot.vk.last() and "moderation." not in bot.vk.last()
+    run(bot, message("/роли владелец", from_id=INVITER))
+    assert "Права: все" in bot.vk.last()
     # русский ввод ролей и прав
     run(bot, message("/роль 30 модератор", from_id=INVITER))
     assert "получает роль «модератор»" in bot.vk.last()
