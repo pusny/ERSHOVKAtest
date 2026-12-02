@@ -393,48 +393,60 @@ def test_main_keyboard(bot):
     bot.loop.run_until_complete(bot.repo.set_state(f"main_kb:{PEER}", "old"))
     run(bot, message("/статс", from_id=INVITER))
     assert bot.vk.sent[-1][2] == main_keyboard()
-    assert bot.vk.attachments[-1].startswith("photo")  # статистика картинкой
+    assert bot.vk.edit_attachments[-1].startswith("photo")  # статистика картинкой
     run(bot, message("/кнопки", from_id=INVITER))
     assert bot.vk.sent[-1][2] == main_keyboard()
 
 
 def test_stats_card(bot):
     invite_bot(bot)
+    grant_admin(bot)  # ВК сообщает, что беседу создал INVITER
     # участника 20 пригласил владелец беседы (10)
     run(bot, message(from_id=INVITER, action={"type": "chat_invite_user", "member_id": MEMBER}))
     run(bot, message("/ник Менеджер", from_id=MEMBER))
     run(bot, message("/статс", from_id=MEMBER))
-    # картинка: загружена и отправлена вложением без текста
-    assert bot.vk.attachments[-1] == "photo-100_1" and bot.vk.sent[-1][1] == ""
+    # сначала «Загружаю…» ответом на команду, затем это сообщение меняется на картинку
+    assert bot.vk.sent[-1][1] == "⏳ Загружаю статистику…"
+    assert bot.vk.edit_attachments[-1] == "photo-100_1" and bot.vk.edits[-1][2] == ""
     png = bot.vk.uploads[-1]
     assert png[1:4] == b"PNG" and len(png) > 10_000
-    # если загрузка не удалась — текстовая карточка
+    # если загрузка не удалась — то же сообщение меняется на текст
     bot.vk.fail_upload = True
     run(bot, message("/статс", from_id=MEMBER))
-    lines = bot.vk.last().splitlines()
+    text = bot.vk.edits[-1][2]
+    lines = text.splitlines()
     assert lines[0] == "Статистика 📊"
     assert lines[2] == "[id20|User20]"
-    assert lines[3] == "Роль: ♨️Пользователь"
-    assert lines[4] == "Кто пригласил: @user10"
-    assert lines[5].startswith("Активность: ") and "нет данных" not in lines[5]
-    assert lines[6] == "Никнейм: Менеджер"
-    assert lines[7] == "Сообщения: 3"
+    assert "Роль: ♨️Пользователь" in text
+    assert "Кто пригласил: @user10" in text
+    assert "Никнейм: Менеджер" in text
+    assert "Сообщения: 3 (место в топе: #1 из 1)" in text
+    assert "Предупреждения: 0 из 3" in text
+    # создатель беседы: «Кто пригласил» не показывается, статус — создатель
     run(bot, message("/статс", from_id=INVITER))
-    assert "Роль: 🔱Владелец" in bot.vk.last()
+    text = bot.vk.edits[-1][2]
+    assert "Роль: 🔱Владелец" in text and "Статус: Создатель беседы" in text and "пригласил" not in text
     # вход по ссылке
     run(bot, message(from_id=MOD, action={"type": "chat_invite_user_by_link"}))
     run(bot, message("/статс 30", from_id=INVITER))
-    assert "Кто пригласил: по ссылке" in bot.vk.last()
-
+    assert "Вступил: по ссылке" in bot.vk.edits[-1][2]
+    # ВК может считать создателя пригласившим самого себя — такое не показываем
+    bot.loop.run_until_complete(bot.db.execute(
+        "UPDATE conversation_users SET invited_by=user_id, joined_via=NULL WHERE user_id=?", (MOD,)))
+    run(bot, message("/статс 30", from_id=INVITER))
+    assert "пригласил" not in bot.vk.edits[-1][2].lower() and "Вступил" not in bot.vk.edits[-1][2]
 
 def test_stats_card_render():
     from app.render.stats_card import StatsCard, render_stats_card
 
-    png = render_stats_card(StatsCard("Никита Романов", "Владелец", 11, "02.12.2026 17:49", "Менеджер", "@user"))
+    tiles = [("messages", "Сообщений", "11"), ("rank", "Место в топе", "#1 из 3"),
+             ("calendar", "Посл. активность", "02.12.2026 17:49"), ("nick", "Никнейм", "Менеджер"),
+             ("warn", "Предупреждения", "0 из 3"), ("crown", "Статус", "Создатель беседы")]
+    png = render_stats_card(StatsCard("Никита Романов", "Владелец", "@user", tiles))
     assert png[1:4] == b"PNG"
-    long = render_stats_card(StatsCard("Очень " * 20, "Роль " * 10, 10**9, "нет данных", "x" * 40, "по ссылке"))
+    long = render_stats_card(StatsCard("Очень " * 20, "Роль " * 10, "@" + "x" * 80,
+                                       [("status", "Статус", "Очень длинный статус " * 5)] * 6, b"not an image"))
     assert long[1:4] == b"PNG"
-
 
 def test_command_aliases(bot):
     invite_bot(bot)
@@ -491,10 +503,10 @@ def test_stats_without_photo_scope(bot, caplog):
     user_mod._photo_scope_retry_at = 0.0
     with caplog.at_level("WARNING"):
         run(bot, message("/статс", from_id=INVITER))
-    assert bot.vk.last().startswith("Статистика 📊")
+    assert bot.vk.edits[-1][2].startswith("Статистика 📊")  # «Загружаю…» заменён текстом
     assert any("нет права «фотографии»" in r.getMessage() for r in caplog.records)
     assert not any(r.exc_info for r in caplog.records)
-    # следующие 10 минут картинку не пытаемся — сразу текст
+    # следующие 10 минут картинку не пытаемся — сразу текст, без «Загружаю…»
     calls = []
 
     async def counting(*a, **k):

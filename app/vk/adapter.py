@@ -95,6 +95,7 @@ class VK:
         parse_links: bool = False,
         dedup_key: str | None = None,
         attachment: str | None = None,
+        reply_to: int | None = None,
     ) -> int | None:
         """Отправить сообщение. Возвращает conversation_message_id последней части.
 
@@ -114,6 +115,10 @@ class VK:
                 random_id=random_id,
                 message=chunk or None,
                 attachment=attachment if last else None,
+                forward=(
+                    {"peer_id": peer_id, "conversation_message_ids": [reply_to], "is_reply": True}
+                    if (reply_to and index == 0) else None
+                ),
                 keyboard=keyboard if (last and keyboard) else None,
                 disable_mentions=0 if mentions else 1,
                 dont_parse_links=0 if parse_links else 1,
@@ -148,33 +153,54 @@ class VK:
         return f"photo{photo['owner_id']}_{photo['id']}{key}"
 
     async def user_photo(self, user_id: int, max_bytes: int = 3 * 1024 * 1024) -> bytes | None:
-        """Аватарка пользователя (photo_200) или None."""
+        """Аватарка пользователя (по возможности крупная) или None."""
         try:
-            resp = await self.api.call("users.get", user_ids=user_id, fields="photo_200")
-        except VKAPIError:
+            resp = await self.api.call("users.get", user_ids=user_id, fields="photo_400_orig,photo_200")
+        except VKAPIError as exc:
+            log.info("Аватарка: users.get не удался: %s", exc)
             return None
-        url = (resp or [{}])[0].get("photo_200") if resp else None
+        user = (resp or [{}])[0] if resp else {}
+        url = user.get("photo_400_orig") or user.get("photo_200")
         if not url or "camera_" in url or "deactivated_" in url:
             return None
-        host = urlparse(url).hostname or ""
-        if urlparse(url).scheme != "https" or not host.endswith(_VK_MEDIA_HOSTS):
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        if parsed.scheme != "https" or not host.endswith(_VK_MEDIA_HOSTS):
+            log.info("Аватарка: неожиданный адрес %s", host)
             return None
         try:
             async with self.api.session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
                 if r.status != 200:
+                    log.info("Аватарка: ответ %s", r.status)
                     return None
-                data = await r.content.read(max_bytes + 1)
-        except (aiohttp.ClientError, asyncio.TimeoutError):
+                # Читаем файл целиком (read(n) может вернуть только первую часть).
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in r.content.iter_chunked(64 * 1024):
+                    size += len(chunk)
+                    if size > max_bytes:
+                        return None
+                    chunks.append(chunk)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            log.info("Аватарка: ошибка загрузки %s", type(exc).__name__)
             return None
-        return data if len(data) <= max_bytes else None
+        return b"".join(chunks) or None
 
-    async def edit(self, peer_id: int, cmid: int, text: str, keyboard: dict | None = None) -> None:
+    async def edit(
+        self, peer_id: int, cmid: int, text: str, keyboard: dict | None = None,
+        attachment: str | None = None, keep_keyboard: bool = False,
+    ) -> None:
+        """Изменить сообщение. С attachment текст может быть пустым.
+
+        keep_keyboard — не трогать клавиатуру сообщения (например, кнопки внизу чата).
+        """
         await self.api.call(
             "messages.edit",
             peer_id=peer_id,
             conversation_message_id=cmid,
-            message=split_text(text)[0],
-            keyboard=keyboard if keyboard is not None else EMPTY_INLINE,
+            message=split_text(text)[0] if (text or not attachment) else None,
+            attachment=attachment,
+            keyboard=None if keep_keyboard else (keyboard if keyboard is not None else EMPTY_INLINE),
             dont_parse_links=1,
             keep_forward_messages=1,
         )

@@ -216,6 +216,21 @@ class Repo:
             (peer_id, limit),
         )
 
+    async def message_rank(self, peer_id: int, user_id: int) -> tuple[int | None, int]:
+        """Место участника по числу сообщений и сколько всего участников писали."""
+        total = await self.db.fetchval(
+            "SELECT COUNT(*) FROM conversation_users WHERE conversation_id=? AND messages_count>0", (peer_id,), 0
+        )
+        mine = await self.db.fetchval(
+            "SELECT messages_count FROM conversation_users WHERE conversation_id=? AND user_id=?", (peer_id, user_id), 0
+        )
+        if not mine:
+            return None, total
+        above = await self.db.fetchval(
+            "SELECT COUNT(*) FROM conversation_users WHERE conversation_id=? AND messages_count>?", (peer_id, mine), 0
+        )
+        return above + 1, total
+
     async def top_mod(self, peer_id: int, kind: str, limit: int) -> list[Row]:
         table = MOD_TABLES[kind]
         return await self.db.fetchall(

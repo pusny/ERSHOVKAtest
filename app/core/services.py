@@ -307,9 +307,11 @@ class AdminWatcher:
         }
         await bot.repo.sync_members(peer_id, present, admins, invited)
 
+        chat_owner = next((int(i["member_id"]) for i in items if i.get("is_owner") and int(i["member_id"]) > 0), None)
+        if chat_owner:
+            await bot.repo.set_state(f"chat_creator:{peer_id}", str(chat_owner))
         # Если бот был добавлен до появления БД — владельцем в боте становится создатель беседы.
         if conv["bot_owner_user_id"] is None:
-            chat_owner = next((int(i["member_id"]) for i in items if i.get("is_owner") and int(i["member_id"]) > 0), None)
             if chat_owner and await bot.repo.set_conversation_owner_if_empty(peer_id, chat_owner):
                 role = await bot.repo.get_role(peer_id, "owner")
                 if role:

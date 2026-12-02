@@ -21,6 +21,7 @@ class FakeVK:
         self.keys: list[str | None] = []
         self.attachments: list[str | None] = []
         self.uploads: list[bytes] = []
+        self.edit_attachments: list[str | None] = []
         self.fail_upload = False
         self.edits: list[tuple[int, int, str]] = []
         self.kicked: list[tuple[int, int]] = []
@@ -35,7 +36,7 @@ class FakeVK:
         return -self.group_id
 
     async def send(self, peer_id, text, keyboard=None, mentions=False, parse_links=False, dedup_key=None,
-                   attachment=None):
+                   attachment=None, reply_to=None):
         self._cmid += 1
         self.sent.append((peer_id, text, keyboard))
         self.keys.append(dedup_key)
@@ -52,8 +53,9 @@ class FakeVK:
     async def user_photo(self, user_id, max_bytes=0):
         return None
 
-    async def edit(self, peer_id, cmid, text, keyboard=None):
+    async def edit(self, peer_id, cmid, text, keyboard=None, attachment=None, keep_keyboard=False):
         self.edits.append((peer_id, cmid, text))
+        self.edit_attachments.append(attachment)
 
     async def answer_event(self, *a, **k):
         pass

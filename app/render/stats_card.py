@@ -1,8 +1,11 @@
-"""Картинка-карточка статистики (/статс) в стиле тёмной панели со звёздочками."""
+"""Картинка-карточка статистики (/статс) в стиле форума forum.ershovka.online:
+тёмно-синий фон, панели с тонкой голубой рамкой и свечением, неоновые голубые акценты.
+"""
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,39 +13,43 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 FONT_PATH = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Montserrat.ttf"
 
-WIDTH, HEIGHT = 1280, 560
-BG = (22, 22, 26)
-PANEL = (38, 38, 44)
+WIDTH, HEIGHT = 1280, 620
+
+# Палитра форума
+BG_LIGHT = (10, 15, 31)        # #0a0f1f
+BG_DARK = (5, 8, 18)           # #050812
+PANEL = (15, 20, 35)           # rgba(15,20,35,.95)
+PANEL_BORDER = (25, 118, 210)  # #1976d2
+TILE = (15, 25, 45)            # rgba(15,25,45,.85)
+TILE_BORDER = (66, 165, 245)   # #42a5f5
+ICON_BG = (18, 38, 70)
+CYAN = (79, 195, 247)          # #4fc3f7 — заголовки
+NEON = (0, 200, 255)           # #00c8ff
+TEXT = (224, 230, 255)
+MUTED = (128, 146, 186)
 WHITE = (255, 255, 255)
-MUTED = (150, 150, 162)
-BLUE = (79, 91, 255)
-PURPLE = (147, 112, 255)
-STAR = (255, 236, 176)
 
 
 @dataclass
 class StatsCard:
     name: str
     role: str
-    messages: int
-    last_activity: str
-    nickname: str
-    invited_by: str
+    subtitle: str = ""                                               # например, @screen_name
+    tiles: list[tuple[str, str, str]] = field(default_factory=list)  # (иконка, подпись, значение), до 6
     avatar: bytes | None = None
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=48)
 def _font(size: int, weight: int = 400) -> ImageFont.FreeTypeFont:
     font = ImageFont.truetype(str(FONT_PATH), size)
     try:
-        font.set_variation_by_axes([weight])  # вариативный шрифт: ось насыщенности
+        font.set_variation_by_axes([weight])
     except (OSError, ValueError):
         pass
     return font
 
 
-def _fit(draw: ImageDraw.ImageDraw, text: str, max_width: int, size: int, weight: int) -> tuple[str, ImageFont.FreeTypeFont]:
-    """Уменьшает шрифт (до 60%), затем обрезает текст с «…», чтобы влез по ширине."""
+def _fit(draw: ImageDraw.ImageDraw, text: str, max_width: int, size: int, weight: int):
     for s in range(size, int(size * 0.6) - 1, -2):
         font = _font(s, weight)
         if draw.textlength(text, font=font) <= max_width:
@@ -53,71 +60,102 @@ def _fit(draw: ImageDraw.ImageDraw, text: str, max_width: int, size: int, weight
     return text + "…", font
 
 
-def _star(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float, color=STAR) -> None:
-    """Четырёхлучевая «искорка»."""
-    k = r * 0.28
-    points = [(cx, cy - r), (cx + k, cy - k), (cx + r, cy), (cx + k, cy + k),
-              (cx, cy + r), (cx - k, cy + k), (cx - r, cy), (cx - k, cy - k)]
-    draw.polygon(points, fill=color)
+def _mix(a, b, t: float) -> tuple[int, int, int]:
+    return tuple(int(x + (y - x) * t) for x, y in zip(a, b))  # type: ignore[return-value]
 
 
-def _sparkles(img: Image.Image) -> None:
+def _background() -> Image.Image:
+    """Радиальный градиент как на форуме + мягкие пятна света."""
+    small = Image.new("RGB", (64, 32))
+    px = small.load()
+    for y in range(32):
+        for x in range(64):
+            d = min(1.0, ((x / 64) ** 2 + (y / 32) ** 2) ** 0.5 / 1.25)
+            t = 0.0 if d < 0.2 else (d - 0.2) / 0.8
+            px[x, y] = _mix(BG_LIGHT, BG_DARK, t)
+    img = small.resize((WIDTH, HEIGHT), Image.BICUBIC).convert("RGBA")
     glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    spots = [(40, 70, 14), (300, 40, 10), (420, 150, 12), (395, 108, 8), (880, 150, 16),
-             (830, 120, 9), (1210, 60, 14), (1262, 542, 11), (1180, 112, 8), (18, 542, 9),
-             (346, 545, 8), (300, 180, 7), (934, 545, 8)]
-    for x, y, r in spots:
-        gd.ellipse((x - r * 1.6, y - r * 1.6, x + r * 1.6, y + r * 1.6), fill=STAR + (70,))
-    glow = glow.filter(ImageFilter.GaussianBlur(9))
-    img.alpha_composite(glow)
-    d = ImageDraw.Draw(img)
-    for x, y, r in spots:
-        _star(d, x, y, r)
+    g = ImageDraw.Draw(glow)
+    g.ellipse((900, -220, 1500, 260), fill=PANEL_BORDER + (70,))
+    g.ellipse((-260, 380, 320, 880), fill=NEON + (40,))
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(120)))
+    return img
 
 
-def _icon(draw: ImageDraw.ImageDraw, kind: str, x: int, y: int, s: int = 56) -> None:
-    """Простые линейные иконки в квадрате s×s с левым верхним углом (x, y)."""
-    w = 4
+def _glow_box(img: Image.Image, box, radius: int, color, strength: int = 60, blur: int = 10) -> None:
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle(box, radius=radius, outline=color + (strength,), width=8)
+    img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)))
+
+
+def _panel(img: Image.Image, box, radius: int = 18, fill=PANEL, border=PANEL_BORDER, border_alpha: int = 110,
+           glow: int = 45) -> None:
+    _glow_box(img, box, radius, border, strength=glow)
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle(box, radius=radius, fill=fill + (242,), outline=border + (border_alpha,),
+                                            width=2)
+    img.alpha_composite(layer)
+
+
+def _glow_text(img: Image.Image, xy, text: str, font, fill, glow_color, anchor: str = "la", blur: int = 8) -> None:
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).text(xy, text, font=font, fill=glow_color + (200,), anchor=anchor)
+    img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)))
+    ImageDraw.Draw(img).text(xy, text, font=font, fill=fill, anchor=anchor)
+
+
+def _icon(d: ImageDraw.ImageDraw, kind: str, x: int, y: int, s: int = 60) -> None:
+    """Голубая иконка на тёмной плашке (квадрат s×s, левый верхний угол x, y)."""
+    d.rounded_rectangle((x, y, x + s, y + s), radius=14, fill=ICON_BG, outline=TILE_BORDER, width=2)
+    c = CYAN
+    w = 3
+    m = 15
+    x0, y0, x1, y1 = x + m, y + m, x + s - m, y + s - m
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     if kind == "messages":
-        draw.ellipse((x + 2, y + 2, x + s - 2, y + s - 10), outline=WHITE, width=w)
-        draw.polygon([(x + 12, y + s - 16), (x + 8, y + s - 2), (x + 24, y + s - 12)], fill=WHITE)
+        d.rounded_rectangle((x0, y0 + 1, x1, y1 - 6), radius=8, outline=c, width=w)
+        d.polygon([(x0 + 6, y1 - 7), (x0 + 4, y1 + 1), (x0 + 14, y1 - 7)], fill=c)
         for i in range(3):
-            cx = x + 17 + i * 11
-            draw.ellipse((cx - 3, y + s / 2 - 7, cx + 3, y + s / 2 - 1), fill=WHITE)
+            px = x0 + 8 + i * 7
+            d.ellipse((px - 2, cy - 5, px + 2, cy - 1), fill=c)
+    elif kind == "rank":
+        bw = (x1 - x0) / 3
+        for i, h in enumerate((0.55, 1.0, 0.75)):
+            bx = x0 + i * bw
+            d.rectangle((bx + 1, y1 - (y1 - y0) * h, bx + bw - 1, y1), outline=c, width=w)
     elif kind == "calendar":
-        draw.rounded_rectangle((x + 4, y + 8, x + s - 4, y + s - 2), radius=8, outline=WHITE, width=w)
-        draw.line((x + 4, y + 22, x + s - 4, y + 22), fill=WHITE, width=w)
-        draw.line((x + 17, y + 2, x + 17, y + 14), fill=WHITE, width=w)
-        draw.line((x + s - 17, y + 2, x + s - 17, y + 14), fill=WHITE, width=w)
+        d.rounded_rectangle((x0, y0 + 4, x1, y1), radius=5, outline=c, width=w)
+        d.line((x0, y0 + 12, x1, y0 + 12), fill=c, width=w)
+        d.line((x0 + 8, y0, x0 + 8, y0 + 7), fill=c, width=w)
+        d.line((x1 - 8, y0, x1 - 8, y0 + 7), fill=c, width=w)
         for row in range(2):
             for col in range(3):
-                cx, cy = x + 17 + col * 11, y + 32 + row * 10
-                draw.rectangle((cx - 3, cy - 3, cx + 3, cy + 3), fill=WHITE)
+                px, py = x0 + 7 + col * 8, y0 + 18 + row * 7
+                d.rectangle((px - 2, py - 2, px + 2, py + 2), fill=c)
     elif kind == "nick":
-        draw.ellipse((x + 2, y + 2, x + s - 2, y + s - 2), outline=WHITE, width=w)
-        font = _font(30, 700)
-        draw.text((x + s / 2, y + s / 2 + 1), "@", font=font, fill=WHITE, anchor="mm")
+        d.ellipse((x0, y0, x1, y1), outline=c, width=w)
+        d.text((cx, cy + 1), "@", font=_font(20, 700), fill=c, anchor="mm")
+    elif kind == "warn":
+        d.polygon([(cx, y0), (x1, y1), (x0, y1)], outline=c, width=w)
+        d.line((cx, y0 + 9, cx, y1 - 9), fill=c, width=w)
+        d.ellipse((cx - 2, y1 - 7, cx + 2, y1 - 3), fill=c)
     elif kind == "inviter":
-        draw.ellipse((x + 17, y + 4, x + s - 17, y + 26), outline=WHITE, width=w)
-        draw.arc((x + 6, y + 28, x + s - 6, y + s + 22), start=180, end=360, fill=WHITE, width=w)
-        draw.line((x + 6, y + s - 3, x + s - 6, y + s - 3), fill=WHITE, width=w)
-
-
-def _side_panel(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], items: list[tuple[str, str, str]]) -> None:
-    x0, y0, x1, y1 = box
-    draw.rounded_rectangle(box, radius=28, fill=PANEL)
-    step = (y1 - y0) / len(items)
-    for i, (kind, label, value) in enumerate(items):
-        cy = int(y0 + step * i + step / 2)
-        ix = x0 + 26
-        _icon(draw, kind, ix, cy - 28)
-        tx = ix + 74
-        max_w = x1 - tx - 20
-        lbl, lf = _fit(draw, label, max_w, 22, 500)
-        draw.text((tx, cy - 6), lbl, font=lf, fill=MUTED, anchor="ls")
-        val, vf = _fit(draw, value, max_w, 32, 700)
-        draw.text((tx, cy + 30), val, font=vf, fill=WHITE, anchor="ls")
+        d.ellipse((cx - 9, y0, cx + 5, y0 + 14), outline=c, width=w)
+        d.arc((x0 - 1, y0 + 17, x1 - 5, y1 + 14), start=180, end=360, fill=c, width=w)
+        d.line((x1 - 1, y0 + 4, x1 - 1, y0 + 14), fill=c, width=w)
+        d.line((x1 - 6, y0 + 9, x1 + 4, y0 + 9), fill=c, width=w)
+    elif kind == "link":
+        d.rounded_rectangle((x0, cy - 6, cx + 3, cy + 6), radius=6, outline=c, width=w)
+        d.rounded_rectangle((cx - 3, cy - 6, x1, cy + 6), radius=6, outline=c, width=w)
+    elif kind == "crown":
+        d.polygon([(x0, y1 - 5), (x0, y0 + 5), (x0 + 8, y0 + 13), (cx, y0), (x1 - 8, y0 + 13), (x1, y0 + 5),
+                   (x1, y1 - 5)], outline=c, width=w)
+        d.line((x0, y1, x1, y1), fill=c, width=w)
+    else:  # status — щит с галочкой
+        d.polygon([(cx, y0), (x1, y0 + 6), (x1 - 3, y1 - 8), (cx, y1), (x0 + 3, y1 - 8), (x0, y0 + 6)],
+                  outline=c, width=w)
+        d.line((cx - 7, cy, cx - 1, cy + 6), fill=c, width=w)
+        d.line((cx - 1, cy + 6, cx + 8, cy - 5), fill=c, width=w)
 
 
 def _avatar(img: Image.Image, data: bytes | None, cx: int, cy: int, r: int, initials: str) -> None:
@@ -128,57 +166,123 @@ def _avatar(img: Image.Image, data: bytes | None, cx: int, cy: int, r: int, init
             face = Image.open(io.BytesIO(data)).convert("RGB")
             side = min(face.size)
             left, top = (face.width - side) // 2, (face.height - side) // 2
-            face = face.crop((left, top, left + side, top + side)).resize((size * 2, size * 2), Image.LANCZOS)
+            face = face.crop((left, top, left + side, top + side))
         except Exception:  # битая картинка — рисуем инициалы
             face = None
     if face is None:
-        face = Image.new("RGB", (size * 2, size * 2), (58, 58, 70))
-        d = ImageDraw.Draw(face)
-        d.text((size, size), initials, font=_font(int(size * 0.8), 700), fill=WHITE, anchor="mm")
-    mask = Image.new("L", (size * 2, size * 2), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size * 2 - 1, size * 2 - 1), fill=255)
+        face = Image.new("RGB", (512, 512), ICON_BG)
+        fd = ImageDraw.Draw(face)
+        fd.ellipse((0, 0, 511, 511), fill=(20, 44, 82))
+        fd.text((256, 262), initials, font=_font(200, 700), fill=CYAN, anchor="mm")
+    hi = size * 3
+    face = face.resize((hi, hi), Image.LANCZOS)
+    mask = Image.new("L", (hi, hi), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, hi - 1, hi - 1), fill=255)
     face = face.resize((size, size), Image.LANCZOS)
     mask = mask.resize((size, size), Image.LANCZOS)
     img.paste(face, (cx - r, cy - r), mask)
 
 
+def _ring(img: Image.Image, cx: int, cy: int, r: int) -> None:
+    """Полное неоновое кольцо вокруг аватарки (градиент #1976d2 → #00c8ff) со свечением."""
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((cx - r - 6, cy - r - 6, cx + r + 6, cy + r + 6), outline=NEON + (150,), width=14)
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(14)))
+    d = ImageDraw.Draw(img)
+    steps = 90
+    for i in range(steps):
+        t = i / steps
+        color = _mix(PANEL_BORDER, NEON, 0.5 - 0.5 * math.cos(t * 2 * math.pi))
+        d.arc((cx - r, cy - r, cx + r, cy + r), start=-90 + 360 * t, end=-90 + 360 * (t + 1 / steps) + 1,
+              fill=color, width=6)
+
+
+def _role_badge(img: Image.Image, cx: int, cy: int, text: str) -> None:
+    d = ImageDraw.Draw(img)
+    role, font = _fit(d, text, 330, 26, 700)
+    w = max(220, int(d.textlength(role, font=font)) + 64)
+    h = 50
+    box = (cx - w // 2, cy - h // 2, cx + w // 2, cy + h // 2)
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(glow).rounded_rectangle(box, radius=12, fill=TILE_BORDER + (120,))
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(12)))
+    grad = Image.new("RGB", (w, h))
+    gd = ImageDraw.Draw(grad)
+    for x in range(w):  # как кнопка на форуме: #1976d2 → #42a5f5
+        gd.line((x, 0, x, h), fill=_mix(PANEL_BORDER, TILE_BORDER, x / max(1, w - 1)))
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=12, fill=255)
+    img.paste(grad, (box[0], box[1]), mask)
+    ImageDraw.Draw(img).text((cx, cy + 1), role, font=font, fill=WHITE, anchor="mm")
+
+
+def _tile(img: Image.Image, box, icon: str, label: str, value: str) -> None:
+    _panel(img, box, radius=14, fill=TILE, border=TILE_BORDER, border_alpha=95, glow=35)
+    d = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = box
+    s = 60
+    iy = int((y0 + y1) / 2 - s / 2)
+    _icon(d, icon, x0 + 18, iy, s)
+    tx = x0 + 18 + s + 18
+    max_w = x1 - tx - 16
+    lbl, lf = _fit(d, label, max_w, 20, 500)
+    d.text((tx, iy + 22), lbl, font=lf, fill=MUTED, anchor="ls")
+    val, vf = _fit(d, value, max_w, 28, 700)
+    d.text((tx, iy + 56), val, font=vf, fill=TEXT, anchor="ls")
+
+
 def render_stats_card(card: StatsCard) -> bytes:
-    img = Image.new("RGBA", (WIDTH, HEIGHT), BG + (255,))
-    _sparkles(img)
-    draw = ImageDraw.Draw(img)
+    img = _background()
 
-    draw.text((WIDTH / 2, 62), "СТАТИСТИКА", font=_font(58, 800), fill=WHITE, anchor="mm")
+    # Шапка: логотип как на форуме и метка раздела
+    _glow_text(img, (48, 62), "ЕРШОВКА ОНЛАЙН", _font(34, 800), WHITE, NEON, anchor="lm", blur=10)
+    d = ImageDraw.Draw(img)
+    tag = "СТАТИСТИКА УЧАСТНИКА"
+    tf = _font(20, 700)
+    tw = int(d.textlength(tag, font=tf))
+    _panel(img, (WIDTH - 48 - tw - 44, 38, WIDTH - 48, 86), radius=10, fill=TILE, border=TILE_BORDER,
+           border_alpha=120, glow=40)
+    ImageDraw.Draw(img).text((WIDTH - 48 - 22 - tw / 2, 63), tag, font=tf, fill=CYAN, anchor="mm")
+    # Светящаяся линия под шапкой — как граница хедера форума
+    line = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(line)
+    for x in range(40, WIDTH - 40):
+        t = abs((x - WIDTH / 2) / (WIDTH / 2 - 40))
+        ld.point((x, 108), fill=PANEL_BORDER + (int(220 * (1 - t * 0.85)),))
+        ld.point((x, 109), fill=PANEL_BORDER + (int(120 * (1 - t * 0.85)),))
+    img.alpha_composite(line)
 
-    _side_panel(draw, (36, 140, 336, 520), [
-        ("messages", "Сообщений", str(card.messages)),
-        ("calendar", "Посл. активность", card.last_activity),
-    ])
-    _side_panel(draw, (944, 140, 1244, 520), [
-        ("nick", "Никнейм", card.nickname),
-        ("inviter", "Кто пригласил", card.invited_by),
-    ])
-
-    # Центральная панель: аватар в кольце, имя, роль.
-    draw.rounded_rectangle((362, 300, 918, 520), radius=28, fill=PANEL)
-    cx, cy, r = WIDTH // 2, 228, 96
-    draw.ellipse((cx - r - 16, cy - r - 16, cx + r + 16, cy + r + 16), fill=BG)
-    draw.arc((cx - r - 12, cy - r - 12, cx + r + 12, cy + r + 12), start=0, end=360, fill=(52, 52, 62), width=8)
-    draw.arc((cx - r - 12, cy - r - 12, cx + r + 12, cy + r + 12), start=-90, end=200, fill=BLUE, width=8)
+    # Левая панель: профиль
+    left = (40, 132, 460, 588)
+    _panel(img, left)
+    cx, cy, r = (left[0] + left[2]) // 2, 266, 98
+    _ring(img, cx, cy, r + 12)
     initials = "".join(part[:1] for part in card.name.split()[:2]).upper() or "?"
     _avatar(img, card.avatar, cx, cy, r, initials)
-    draw = ImageDraw.Draw(img)
+    d = ImageDraw.Draw(img)
+    name, nf = _fit(d, card.name, 380, 34, 700)
+    d.text((cx, 420), name, font=nf, fill=WHITE, anchor="mm")
+    if card.subtitle:
+        sub, sf = _fit(d, card.subtitle, 360, 20, 500)
+        d.text((cx, 456), sub, font=sf, fill=MUTED, anchor="mm")
+    _role_badge(img, cx, 522, card.role)
 
-    name, nf = _fit(draw, card.name, 500, 38, 700)
-    draw.text((cx, 380), name, font=nf, fill=WHITE, anchor="mm")
-
-    role, rf = _fit(draw, card.role, 360, 28, 700)
-    tw = draw.textlength(role, font=rf)
-    bw = max(200, int(tw) + 60)
-    draw.rounded_rectangle((cx - bw // 2, 425, cx + bw // 2, 475), radius=16, outline=PURPLE, width=4, fill=(30, 26, 44))
-    draw.text((cx, 451), role, font=rf, fill=WHITE, anchor="mm")
-    draw.rounded_rectangle((cx - 170, 506, cx + 170, 514), radius=4, fill=BLUE)
+    # Правая панель: заголовок и плитки 2×3
+    right = (488, 132, 1240, 588)
+    _panel(img, right)
+    _glow_text(img, (right[0] + 30, right[1] + 44), "ОСНОВНАЯ ИНФОРМАЦИЯ", _font(24, 700), CYAN, CYAN,
+               anchor="lm", blur=6)
+    gx0, gy0 = right[0] + 24, right[1] + 82
+    gx1, gy1 = right[2] - 24, right[3] - 24
+    gap, cols, rows = 16, 2, 3
+    tile_w = (gx1 - gx0 - gap * (cols - 1)) / cols
+    tile_h = (gy1 - gy0 - gap * (rows - 1)) / rows
+    for i, (icon, label, value) in enumerate(card.tiles[: cols * rows]):
+        col, row = i % cols, i // cols
+        x = int(gx0 + col * (tile_w + gap))
+        y = int(gy0 + row * (tile_h + gap))
+        _tile(img, (x, y, int(x + tile_w), int(y + tile_h)), icon, label, value)
 
     out = io.BytesIO()
     img.convert("RGB").save(out, format="PNG", optimize=True)
     return out.getvalue()
-

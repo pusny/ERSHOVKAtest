@@ -42,98 +42,141 @@ _PHOTO_RETRY_SECONDS = 600
 _photo_scope_retry_at = 0.0
 
 
-class _SkipCard(Exception):
-    pass
-
-
 def _remember_no_photo_scope() -> None:
     global _photo_scope_retry_at
     _photo_scope_retry_at = time.monotonic() + _PHOTO_RETRY_SECONDS
 
 
-def _plain_inviter(text: str) -> str:
-    """«[id1|Имя]» -> «Имя» для картинки."""
-    if text.startswith("[id") and "|" in text and text.endswith("]"):
-        return text.split("|", 1)[1][:-1]
-    return text
+async def _stats_data(ctx: Ctx, target: int) -> dict:
+    """Все данные для /статс: и для картинки, и для текстового варианта."""
+    bot, repo, peer = ctx.bot, ctx.bot.repo, ctx.peer_id
+    member = await repo.member(peer, target)
+    inviter = member["invited_by"] if member else None
+    # Сам себя (так ВК отдаёт создателя беседы) — это не приглашение.
+    if inviter is not None and (inviter <= 0 or inviter == target):
+        inviter = None
+    await bot.users.ensure([target] + ([inviter] if inviter else []))
+    users = await repo.get_users([target] + ([inviter] if inviter else []))
+    user = users.get(target)
+
+    access = await bot.access.compute(peer, target)
+    top_role = access.role_names[0] if access.role_names else None
+    rank, ranked = await repo.message_rank(peer, target)
+    active_warns = await repo.count_mod(peer, target, "warns", True)
+    threshold = await bot.settings.get(peer, "warn_threshold")
+    last = member["last_activity_at"] if member else None
+
+    # «Кто пригласил» — только если человека действительно пригласил другой участник.
+    joined = None  # (иконка, подпись, значение для картинки, значение для текста)
+    if member and member["joined_via"] == "link":
+        joined = ("link", "Вступил", "по ссылке", "по ссылке")
+    elif inviter:
+        inv = users.get(inviter)
+        if inv and inv["screen_name"]:
+            joined = ("inviter", "Пригласил", f"@{inv['screen_name']}", f"@{inv['screen_name']}")
+        else:
+            inv_name = clean_label(inv["display_name"]) if inv and inv["display_name"] else f"id{inviter}"
+            joined = ("inviter", "Пригласил", inv_name, f"[id{inviter}|{inv_name}]")
+
+    creator = await repo.get_state(f"chat_creator:{peer}")
+    conv = await repo.get_conversation(peer)
+    if creator and int(creator) == target:
+        status = "Создатель беседы"
+    elif conv and conv["bot_owner_user_id"] == target:
+        status = "Добавил бота"
+    elif await repo.active_ban(peer, target):
+        status = "Забанен"
+    else:
+        mute = await repo.active_mute(peer, target)
+        status = f"В муте до {dt(ctx, mute['expires_at'])}" if mute else "Без ограничений"
+
+    return {
+        "name": clean_label(user["display_name"]) if user and user["display_name"] else f"id{target}",
+        "screen": f"@{user['screen_name']}" if user and user["screen_name"] else "",
+        "role": top_role,
+        "messages": member["messages_count"] if member else 0,
+        "rank": f"#{rank} из {ranked}" if rank else "—",
+        "last": dt(ctx, last) if last else "нет данных",
+        "nick": await repo.get_nick(peer, target),
+        "warns": f"{active_warns} из {threshold}",
+        "joined": joined,
+        "status": status,
+    }
 
 
 async def cmd_stats(ctx: Ctx) -> None:
-    """Статистика 📊: имя, роль, кто пригласил, активность, никнейм, сообщения."""
+    """Статистика: сначала «Загружаю…», затем это сообщение заменяется картинкой (или текстом)."""
     bot = ctx.bot
     target = ctx.take_target(required=False) or ctx.user_id
     if target != ctx.user_id:
         ctx.require("stats.other")
-    repo = bot.repo
     peer = ctx.peer_id
-    member = await repo.member(peer, target)
-    inviter = member["invited_by"] if member else None
-    await bot.users.ensure([target] + ([inviter] if inviter and inviter > 0 else []))
-    users = await repo.get_users([target] + ([inviter] if inviter else []))
-    user = users.get(target)
-    name = clean_label(user["display_name"]) if user and user["display_name"] else f"id{target}"
+    data = await _stats_data(ctx, target)
 
-    access = await bot.access.compute(peer, target)
-    top_role = access.role_names[0] if access.role_names else None
-    role_text = f"{role_emoji(top_role)}{role_button(top_role)}" if top_role else "нет"
-
-    if member and member["joined_via"] == "link":
-        invited_text = "по ссылке"
-    elif inviter and inviter > 0:
-        inv = users.get(inviter)
-        if inv and inv["screen_name"]:
-            invited_text = f"@{inv['screen_name']}"
-        else:
-            inv_name = clean_label(inv["display_name"]) if inv and inv["display_name"] else f"id{inviter}"
-            invited_text = f"[id{inviter}|{inv_name}]"
-    else:
-        invited_text = "неизвестно"
-
-    last = member["last_activity_at"] if member else None
-    nick = await repo.get_nick(peer, target)
-    messages = member["messages_count"] if member else 0
-
-    # Картинка-карточка; если что-то пошло не так — текстовый вариант ниже.
-    # Без права «фотографии» у ключа сообщества загрузка невозможна — не пытаемся каждый раз.
+    # Без права «фотографии» у ключа сообщества картинку не загрузить — сразу текст.
     photos_ok = time.monotonic() >= _photo_scope_retry_at
-    try:
-        if not photos_ok:
-            raise _SkipCard()
-        card = StatsCard(
-            name=name,
-            role=role_button(top_role) if top_role else "Без роли",
-            messages=messages,
-            last_activity=dt(ctx, last) if last else "нет данных",
-            nickname=nick or "не установлен",
-            invited_by=_plain_inviter(invited_text),
-            avatar=await bot.vk.user_photo(target),
-        )
-        png = await asyncio.to_thread(render_stats_card, card)
-        attachment = await bot.vk.upload_message_photo(peer, png, "stats.png")
-        await ctx.reply("", attachment=attachment)
-        return
-    except _SkipCard:
-        pass
-    except VKAPIError as exc:
-        if exc.code in NO_PHOTO_SCOPE_CODES:
-            _remember_no_photo_scope()
-            log.warning(PHOTO_SCOPE_HINT, extra={"data": {"code": exc.code, "method": exc.method}})
-        else:
-            log.warning("Не удалось отправить карточку статистики, отправляю текст: %s", exc)
-    except Exception:  # noqa: BLE001
-        log.warning("Не удалось отправить карточку статистики, отправляю текст", exc_info=True)
+    loading_cmid = None
+    if photos_ok:
+        loading_cmid = await ctx.reply("⏳ Загружаю статистику…", reply_to=ctx.cmid)
+        try:
+            last_tile = (
+                (data["joined"][0], data["joined"][1], data["joined"][2]) if data["joined"]
+                else ("status" if data["status"] != "Создатель беседы" else "crown", "Статус", data["status"])
+            )
+            card = StatsCard(
+                name=data["name"],
+                role=role_button(data["role"]) if data["role"] else "Без роли",
+                subtitle=data["screen"],
+                tiles=[
+                    ("messages", "Сообщений", f"{data['messages']:,}".replace(",", " ")),
+                    ("rank", "Место в топе", data["rank"]),
+                    ("calendar", "Посл. активность", data["last"]),
+                    ("nick", "Никнейм", data["nick"] or "не установлен"),
+                    ("warn", "Предупреждения", data["warns"]),
+                    last_tile,
+                ],
+                avatar=await bot.vk.user_photo(target),
+            )
+            png = await asyncio.to_thread(render_stats_card, card)
+            attachment = await bot.vk.upload_message_photo(peer, png, "stats.png")
+            if loading_cmid:
+                await bot.vk.edit(peer, loading_cmid, "", attachment=attachment, keep_keyboard=True)
+            else:
+                await ctx.reply("", attachment=attachment, reply_to=ctx.cmid)
+            return
+        except VKAPIError as exc:
+            if exc.code in NO_PHOTO_SCOPE_CODES:
+                _remember_no_photo_scope()
+                log.warning(PHOTO_SCOPE_HINT, extra={"data": {"code": exc.code, "method": exc.method}})
+            else:
+                log.warning("Не удалось отправить карточку статистики, отправляю текст: %s", exc)
+        except Exception:  # noqa: BLE001
+            log.warning("Не удалось отправить карточку статистики, отправляю текст", exc_info=True)
 
+    role = data["role"]
     lines = [
         "Статистика 📊",
         "",
-        f"[id{target}|{name}]",
-        f"Роль: {role_text}",
-        f"Кто пригласил: {invited_text}",
-        f"Активность: {dt(ctx, last) if last else 'нет данных'}",
-        f"Никнейм: {nick or 'не установлен'}",
-        f"Сообщения: {member['messages_count'] if member else 0}",
+        f"[id{target}|{data['name']}]",
+        f"Роль: {role_emoji(role)}{role_button(role)}" if role else "Роль: нет",
     ]
-    await ctx.reply("\n".join(lines))
+    if data["joined"]:
+        lines.append(f"{'Кто пригласил' if data['joined'][1] == 'Пригласил' else 'Вступил'}: {data['joined'][3]}")
+    lines += [
+        f"Статус: {data['status']}",
+        f"Активность: {data['last']}",
+        f"Никнейм: {data['nick'] or 'не установлен'}",
+        f"Сообщения: {data['messages']} (место в топе: {data['rank']})",
+        f"Предупреждения: {data['warns']}",
+    ]
+    text = "\n".join(lines)
+    if loading_cmid:
+        try:
+            await bot.vk.edit(peer, loading_cmid, text, keep_keyboard=True)
+            return
+        except VKAPIError:
+            pass
+    await ctx.reply(text, reply_to=ctx.cmid)
 
 
 async def cmd_top(ctx: Ctx) -> None:

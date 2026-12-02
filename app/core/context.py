@@ -47,7 +47,7 @@ class Ctx:
 
     async def reply(
         self, text: str, keyboard: dict | None = None, mentions: bool = False, parse_links: bool = False,
-        attachment: str | None = None,
+        attachment: str | None = None, reply_to: int | None = None,
     ) -> int | None:
         # Ключ зависит только от исходного сообщения и порядкового номера ответа,
         # поэтому одинаков в любой копии бота -> VK доставит ответ один раз.
@@ -59,7 +59,7 @@ class Ctx:
             keyboard = main_keyboard()
         cmid = await self.bot.vk.send(
             self.peer_id, text, keyboard=keyboard, mentions=mentions, parse_links=parse_links, dedup_key=key,
-            attachment=attachment,
+            attachment=attachment, reply_to=reply_to,
         )
         if attach_main:
             await self.bot.mark_main_keyboard(self.peer_id)
