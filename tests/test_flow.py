@@ -409,7 +409,7 @@ def test_stats_card(bot):
     assert bot.vk.sent[-1][1] == "⏳ Загружаю статистику…"
     assert bot.vk.edit_attachments[-1] == "photo-100_1" and bot.vk.edits[-1][2] == ""
     png = bot.vk.uploads[-1]
-    assert png[1:4] == b"PNG" and len(png) > 10_000
+    assert png[:2] == b"\xff\xd8" and len(png) > 10_000
     # если загрузка не удалась — то же сообщение меняется на текст
     bot.vk.fail_upload = True
     run(bot, message("/статс", from_id=MEMBER))
@@ -443,10 +443,10 @@ def test_stats_card_render():
              ("calendar", "Посл. активность", "02.12.2026 17:49"), ("nick", "Никнейм", "Менеджер"),
              ("warn", "Предупреждения", "0 из 3"), ("crown", "Статус", "Создатель беседы")]
     png = render_stats_card(StatsCard("Никита Романов", "Владелец", "@user", tiles))
-    assert png[1:4] == b"PNG"
+    assert png[:2] == b"\xff\xd8"
     long = render_stats_card(StatsCard("Очень " * 20, "Роль " * 10, "@" + "x" * 80,
                                        [("status", "Статус", "Очень длинный статус " * 5)] * 6, b"not an image"))
-    assert long[1:4] == b"PNG"
+    assert long[:2] == b"\xff\xd8"
 
 def test_command_aliases(bot):
     invite_bot(bot)

@@ -132,19 +132,48 @@ class VK:
                     cmid = item.get("conversation_message_id") or cmid
         return cmid
 
-    async def upload_message_photo(self, peer_id: int, data: bytes, filename: str = "image.png") -> str:
-        """Загружает картинку для отправки в беседу. Возвращает строку вложения «photo…»."""
+    async def upload_message_photo(
+        self, peer_id: int, data: bytes, filename: str = "image.jpg", attempts: int = 3,
+    ) -> str:
+        """Загружает картинку для отправки в беседу. Возвращает строку вложения «photo…».
+
+        Сервер загрузки ВК иногда не принимает файл с первого раза — пробуем ещё,
+        каждый раз с новым адресом загрузки.
+        """
+        content_type = "image/png" if filename.lower().endswith(".png") else "image/jpeg"
+        last_error: VKAPIError | None = None
+        for attempt in range(1, attempts + 1):
+            try:
+                return await self._upload_message_photo_once(peer_id, data, filename, content_type)
+            except VKAPIError as exc:
+                if exc.code in NO_ACCESS_CODES or exc.code in (15, 27):
+                    raise  # нет прав — повтор не поможет
+                last_error = exc
+                log.warning("Загрузка фото не удалась, попытка %s из %s: %s", attempt, attempts, exc)
+                if attempt < attempts:
+                    await asyncio.sleep(0.7 * attempt)
+        assert last_error is not None
+        raise last_error
+
+    async def _upload_message_photo_once(self, peer_id: int, data: bytes, filename: str, content_type: str) -> str:
         server = await self.api.call("photos.getMessagesUploadServer", peer_id=peer_id)
         form = aiohttp.FormData()
-        form.add_field("photo", data, filename=filename, content_type="image/png")
+        form.add_field("photo", data, filename=filename, content_type=content_type)
         try:
             async with self.api.session.post(server["upload_url"], data=form,
                                              timeout=aiohttp.ClientTimeout(total=60)) as resp:
-                uploaded = await resp.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+                status = resp.status
+                raw = await resp.text()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
             raise VKAPIError(-1, f"ошибка загрузки фото: {type(exc).__name__}", "photos.upload") from exc
+        try:
+            uploaded = json.loads(raw)
+        except ValueError:
+            uploaded = None
         if not isinstance(uploaded, dict) or not uploaded.get("photo") or uploaded.get("photo") == "[]":
-            raise VKAPIError(-1, "VK не принял фото", "photos.upload")
+            # В ответе сервера загрузки нет токена — его можно показать в логе для диагностики.
+            short = " ".join(raw.split())[:200]
+            raise VKAPIError(-1, f"VK не принял фото (HTTP {status}, ответ: {short})", "photos.upload")
         saved = await self.api.call(
             "photos.saveMessagesPhoto", photo=uploaded["photo"], server=uploaded["server"], hash=uploaded["hash"],
         )

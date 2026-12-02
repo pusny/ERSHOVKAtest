@@ -138,7 +138,7 @@ async def cmd_stats(ctx: Ctx) -> None:
                 avatar=await bot.vk.user_photo(target),
             )
             png = await asyncio.to_thread(render_stats_card, card)
-            attachment = await bot.vk.upload_message_photo(peer, png, "stats.png")
+            attachment = await bot.vk.upload_message_photo(peer, png, "stats.jpg")
             if loading_cmid:
                 await bot.vk.edit(peer, loading_cmid, "", attachment=attachment, keep_keyboard=True)
             else:

@@ -284,5 +284,6 @@ def render_stats_card(card: StatsCard) -> bytes:
         _tile(img, (x, y, int(x + tile_w), int(y + tile_h)), icon, label, value)
 
     out = io.BytesIO()
-    img.convert("RGB").save(out, format="PNG", optimize=True)
+    # JPEG: ВК надёжнее принимает его при загрузке, и файл в несколько раз меньше PNG.
+    img.convert("RGB").save(out, format="JPEG", quality=94, subsampling=0, optimize=True)
     return out.getvalue()
