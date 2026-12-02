@@ -62,8 +62,10 @@ async def _stats_data(ctx: Ctx, target: int) -> dict:
 
     access = await bot.access.compute(peer, target)
     top_role = access.role_names[0] if access.role_names else None
-    if top_role == VK_ADMIN_ROLE and access.vk_admin_role_implicit:
-        top_role = "vk_admin"  # показываем «Админ беседы», а не СА
+    if access.vk_admin_role_implicit:
+        # Выданная роль (кроме «Пользователь») важнее; без неё — «Админ беседы», а не СА.
+        given = [n for n in access.role_names if n not in (VK_ADMIN_ROLE, "member")]
+        top_role = given[0] if given else "vk_admin"
     rank, ranked = await repo.message_rank(peer, target)
     active_warns = await repo.count_mod(peer, target, "warns", True)
     threshold = await bot.settings.get(peer, "warn_threshold")

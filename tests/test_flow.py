@@ -556,3 +556,19 @@ def test_vk_admin_without_role_shown_as_chat_admin(bot):
     run(bot, message("/роль 30 руководитель", from_id=INVITER))
     run(bot, message("/статс 30", from_id=INVITER))
     assert "Роль: ⚜️Руководитель" in bot.vk.edits[-1][2]
+
+
+def test_given_role_beats_chat_admin_label(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    bot.vk.members[MOD] = {"is_admin": True}
+    bot.loop.run_until_complete(bot.admin.check(PEER))
+    run(bot, message("/роль 30 га", from_id=INVITER))  # роль младше СА
+    bot.vk.fail_upload = True
+    run(bot, message("/статс 30", from_id=INVITER))
+    assert "Роль: 🔰ГА" in bot.vk.edits[-1][2]
+    run(bot, message("/админы", from_id=INVITER))
+    assert "[id30|User30] - 🔰ГА" in bot.vk.last()
+    # права админа беседы при этом остаются (как у СА): может выдать ЗГА
+    run(bot, message("/роль 20 зга", from_id=MOD))
+    assert "получает роль «ЗГА»" in bot.vk.last()
