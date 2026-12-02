@@ -5,11 +5,15 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import random
 import zlib
 from typing import Any, Iterable
+from urllib.parse import urlparse
+
+import aiohttp
 
 from .api import VKAPI, VKAPIError
 from .keyboards import EMPTY_INLINE
@@ -17,6 +21,8 @@ from .keyboards import EMPTY_INLINE
 log = logging.getLogger(__name__)
 
 PEER_OFFSET = 2_000_000_000
+# Откуда можно скачивать аватарки (CDN ВКонтакте).
+_VK_MEDIA_HOSTS = ("userapi.com", "vk.com", "vk.me", "vkuser.net", "vk-cdn.net")
 MAX_MESSAGE_LEN = 4000
 
 # Коды ошибок, означающие отсутствие прав администратора/доступа к беседе.
@@ -88,12 +94,14 @@ class VK:
         mentions: bool = False,
         parse_links: bool = False,
         dedup_key: str | None = None,
+        attachment: str | None = None,
     ) -> int | None:
         """Отправить сообщение. Возвращает conversation_message_id последней части.
 
         dedup_key — ключ для детерминированного random_id (защита от дублей).
+        attachment — вложение (например, «photo-1_2_key»); текст тогда может быть пустым.
         """
-        chunks = split_text(text)
+        chunks = split_text(text) if (text or not attachment) else [""]
         cmid: int | None = None
         for index, chunk in enumerate(chunks):
             last = index == len(chunks) - 1
@@ -104,7 +112,8 @@ class VK:
                 "messages.send",
                 peer_ids=peer_id,
                 random_id=random_id,
-                message=chunk,
+                message=chunk or None,
+                attachment=attachment if last else None,
                 keyboard=keyboard if (last and keyboard) else None,
                 disable_mentions=0 if mentions else 1,
                 dont_parse_links=0 if parse_links else 1,
@@ -117,6 +126,47 @@ class VK:
                 if isinstance(item, dict):
                     cmid = item.get("conversation_message_id") or cmid
         return cmid
+
+    async def upload_message_photo(self, peer_id: int, data: bytes, filename: str = "image.png") -> str:
+        """Загружает картинку для отправки в беседу. Возвращает строку вложения «photo…»."""
+        server = await self.api.call("photos.getMessagesUploadServer", peer_id=peer_id)
+        form = aiohttp.FormData()
+        form.add_field("photo", data, filename=filename, content_type="image/png")
+        try:
+            async with self.api.session.post(server["upload_url"], data=form,
+                                             timeout=aiohttp.ClientTimeout(total=60)) as resp:
+                uploaded = await resp.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+            raise VKAPIError(-1, f"ошибка загрузки фото: {type(exc).__name__}", "photos.upload") from exc
+        if not isinstance(uploaded, dict) or not uploaded.get("photo") or uploaded.get("photo") == "[]":
+            raise VKAPIError(-1, "VK не принял фото", "photos.upload")
+        saved = await self.api.call(
+            "photos.saveMessagesPhoto", photo=uploaded["photo"], server=uploaded["server"], hash=uploaded["hash"],
+        )
+        photo = saved[0]
+        key = f"_{photo['access_key']}" if photo.get("access_key") else ""
+        return f"photo{photo['owner_id']}_{photo['id']}{key}"
+
+    async def user_photo(self, user_id: int, max_bytes: int = 3 * 1024 * 1024) -> bytes | None:
+        """Аватарка пользователя (photo_200) или None."""
+        try:
+            resp = await self.api.call("users.get", user_ids=user_id, fields="photo_200")
+        except VKAPIError:
+            return None
+        url = (resp or [{}])[0].get("photo_200") if resp else None
+        if not url or "camera_" in url or "deactivated_" in url:
+            return None
+        host = urlparse(url).hostname or ""
+        if urlparse(url).scheme != "https" or not host.endswith(_VK_MEDIA_HOSTS):
+            return None
+        try:
+            async with self.api.session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                if r.status != 200:
+                    return None
+                data = await r.content.read(max_bytes + 1)
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return None
+        return data if len(data) <= max_bytes else None
 
     async def edit(self, peer_id: int, cmid: int, text: str, keyboard: dict | None = None) -> None:
         await self.api.call(

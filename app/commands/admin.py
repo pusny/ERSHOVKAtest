@@ -93,11 +93,11 @@ async def _toggle_command(ctx: Ctx, name: str, enabled: bool) -> None:
 
 ASSOC_INFO = (
     "🔔 Здесь вы сможете устанавливать свои собственные ассоциации для команд. "
-    "Чтобы установить новую ассоциацию напишите /cmd команда новое_название. (Пример: /cmd help помощь)\n\n"
+    "Чтобы установить новую ассоциацию напишите /команда <команда> <новое название>. (Пример: /команда хелп справка)\n\n"
     "💬 Ниже вы сможете найти список всех измененных команд. "
     "На одну команду можно устанавливать только одну ассоциацию.\n\n"
-    "❗️ Чтобы удалить ассоциацию для команды, достаточно написать /cmd команда, тем самым вы удалите её. "
-    "(Пример: /cmd help)"
+    "❗️ Чтобы удалить ассоциацию для команды, достаточно написать /команда <команда>, тем самым вы удалите её. "
+    "(Пример: /команда хелп)"
 )
 ALIAS_RE = re.compile(r"^[0-9a-zа-яё_+-]{1,32}$")
 SUBCOMMANDS = {
@@ -128,7 +128,7 @@ async def _show_aliases(ctx: Ctx) -> None:
             lines.append(f"• {title} → /{r['alias']}")
     else:
         lines.append("Изменённых команд пока нет.")
-    lines.append("\n⚙️ Включение, отключение и права команд: /cmd настройки")
+    lines.append("\n⚙️ Включение, отключение и права команд: /команда настройки")
     await ctx.reply("\n".join(lines))
 
 
@@ -137,7 +137,7 @@ async def _set_alias(ctx: Ctx) -> None:
     words = [w.lstrip("/") for w in ctx.args]
     cmd, used = _longest(words, bot.registry.get, max_words=3)
     if cmd is None:
-        raise UserError(f"Команда «{ctx.args[0]}» не найдена. Пример: /cmd help помощь")
+        raise UserError(f"Команда «{ctx.args[0]}» не найдена. Пример: /команда хелп справка")
     rest = words[used:]
     current = await bot.repo.get_override(ctx.peer_id, cmd.name)
     old_alias = current["alias"] if current is not None else None
@@ -149,7 +149,7 @@ async def _set_alias(ctx: Ctx) -> None:
         await ctx.reply(f"Ассоциация /{old_alias} для команды {cmd.primary} удалена.")
         return
     if len(rest) > 1:
-        raise UserError("Новое название — одно слово. Пример: /cmd help помощь")
+        raise UserError("Новое название — одно слово. Пример: /команда хелп справка")
     alias = rest[0].lower()
     if not ALIAS_RE.match(alias):
         raise UserError("Название: до 32 символов — буквы, цифры, _ - +, без пробелов.")

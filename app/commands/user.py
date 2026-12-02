@@ -1,6 +1,8 @@
 """Пользовательские команды: help, stats, top, online, search, q, rules, report."""
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import TYPE_CHECKING
 
 from ..core import sanctions
@@ -9,11 +11,14 @@ from ..core.errors import UserError
 from ..core.i18n import role_button, role_emoji
 from ..core.main_keyboard import main_keyboard
 from ..core.parsing import clean_label, safe_text
+from ..render.stats_card import StatsCard, render_stats_card
 from ..repo import now
 from .common import command, dt, log, mention
 
 if TYPE_CHECKING:
     from ..bot import Bot
+
+log = logging.getLogger(__name__)
 
 TOP_TYPES = {
     "messages": ("messages", "по сообщениям"), "сообщения": ("messages", "по сообщениям"),
@@ -22,6 +27,13 @@ TOP_TYPES = {
     "kicks": ("kicks", "по кикам"), "кики": ("kicks", "по кикам"),
     "bans": ("bans", "по банам"), "баны": ("bans", "по банам"),
 }
+
+
+def _plain_inviter(text: str) -> str:
+    """«[id1|Имя]» -> «Имя» для картинки."""
+    if text.startswith("[id") and "|" in text and text.endswith("]"):
+        return text.split("|", 1)[1][:-1]
+    return text
 
 
 async def cmd_stats(ctx: Ctx) -> None:
@@ -57,6 +69,26 @@ async def cmd_stats(ctx: Ctx) -> None:
 
     last = member["last_activity_at"] if member else None
     nick = await repo.get_nick(peer, target)
+    messages = member["messages_count"] if member else 0
+
+    # Картинка-карточка; если что-то пошло не так — текстовый вариант ниже.
+    try:
+        card = StatsCard(
+            name=name,
+            role=role_button(top_role) if top_role else "Без роли",
+            messages=messages,
+            last_activity=dt(ctx, last) if last else "нет данных",
+            nickname=nick or "не установлен",
+            invited_by=_plain_inviter(invited_text),
+            avatar=await bot.vk.user_photo(target),
+        )
+        png = await asyncio.to_thread(render_stats_card, card)
+        attachment = await bot.vk.upload_message_photo(peer, png, "stats.png")
+        await ctx.reply("", attachment=attachment)
+        return
+    except Exception:  # noqa: BLE001
+        log.warning("Не удалось отправить карточку статистики, отправляю текст", exc_info=True)
+
     lines = [
         "Статистика 📊",
         "",

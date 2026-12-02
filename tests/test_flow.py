@@ -393,7 +393,7 @@ def test_main_keyboard(bot):
     bot.loop.run_until_complete(bot.repo.set_state(f"main_kb:{PEER}", "old"))
     run(bot, message("/статс", from_id=INVITER))
     assert bot.vk.sent[-1][2] == main_keyboard()
-    assert "Статистика" in bot.vk.last()
+    assert bot.vk.attachments[-1].startswith("photo")  # статистика картинкой
     run(bot, message("/кнопки", from_id=INVITER))
     assert bot.vk.sent[-1][2] == main_keyboard()
 
@@ -404,6 +404,13 @@ def test_stats_card(bot):
     run(bot, message(from_id=INVITER, action={"type": "chat_invite_user", "member_id": MEMBER}))
     run(bot, message("/ник Менеджер", from_id=MEMBER))
     run(bot, message("/статс", from_id=MEMBER))
+    # картинка: загружена и отправлена вложением без текста
+    assert bot.vk.attachments[-1] == "photo-100_1" and bot.vk.sent[-1][1] == ""
+    png = bot.vk.uploads[-1]
+    assert png[1:4] == b"PNG" and len(png) > 10_000
+    # если загрузка не удалась — текстовая карточка
+    bot.vk.fail_upload = True
+    run(bot, message("/статс", from_id=MEMBER))
     lines = bot.vk.last().splitlines()
     assert lines[0] == "Статистика 📊"
     assert lines[2] == "[id20|User20]"
@@ -411,13 +418,22 @@ def test_stats_card(bot):
     assert lines[4] == "Кто пригласил: @user10"
     assert lines[5].startswith("Активность: ") and "нет данных" not in lines[5]
     assert lines[6] == "Никнейм: Менеджер"
-    assert lines[7] == "Сообщения: 2"
+    assert lines[7] == "Сообщения: 3"
     run(bot, message("/статс", from_id=INVITER))
     assert "Роль: 🔱Владелец" in bot.vk.last()
     # вход по ссылке
     run(bot, message(from_id=MOD, action={"type": "chat_invite_user_by_link"}))
     run(bot, message("/статс 30", from_id=INVITER))
     assert "Кто пригласил: по ссылке" in bot.vk.last()
+
+
+def test_stats_card_render():
+    from app.render.stats_card import StatsCard, render_stats_card
+
+    png = render_stats_card(StatsCard("Никита Романов", "Владелец", 11, "02.12.2026 17:49", "Менеджер", "@user"))
+    assert png[1:4] == b"PNG"
+    long = render_stats_card(StatsCard("Очень " * 20, "Роль " * 10, 10**9, "нет данных", "x" * 40, "по ссылке"))
+    assert long[1:4] == b"PNG"
 
 
 def test_command_aliases(bot):

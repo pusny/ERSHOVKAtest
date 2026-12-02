@@ -19,6 +19,9 @@ class FakeVK:
         self.group_id = group_id
         self.sent: list[tuple[int, str, dict | None]] = []
         self.keys: list[str | None] = []
+        self.attachments: list[str | None] = []
+        self.uploads: list[bytes] = []
+        self.fail_upload = False
         self.edits: list[tuple[int, int, str]] = []
         self.kicked: list[tuple[int, int]] = []
         self.restricted: list[tuple[int, int, bool]] = []
@@ -31,11 +34,23 @@ class FakeVK:
     def bot_member_id(self) -> int:
         return -self.group_id
 
-    async def send(self, peer_id, text, keyboard=None, mentions=False, parse_links=False, dedup_key=None):
+    async def send(self, peer_id, text, keyboard=None, mentions=False, parse_links=False, dedup_key=None,
+                   attachment=None):
         self._cmid += 1
         self.sent.append((peer_id, text, keyboard))
         self.keys.append(dedup_key)
+        self.attachments.append(attachment)
         return self._cmid
+
+    async def upload_message_photo(self, peer_id, data, filename="image.png"):
+        if self.fail_upload:
+            from app.vk import VKAPIError
+            raise VKAPIError(-1, "upload failed", "photos.upload")
+        self.uploads.append(data)
+        return f"photo-{self.group_id}_{len(self.uploads)}"
+
+    async def user_photo(self, user_id, max_bytes=0):
+        return None
 
     async def edit(self, peer_id, cmid, text, keyboard=None):
         self.edits.append((peer_id, cmid, text))
