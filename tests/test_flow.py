@@ -537,3 +537,22 @@ def test_projects_russian_names(bot):
     assert "удалена" in bot.vk.last()
     run(bot, message("/проект плохое#имя https://x.ru", from_id=INVITER))
     assert "Название проекта" in bot.vk.last()
+
+
+def test_vk_admin_without_role_shown_as_chat_admin(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    bot.vk.members[MOD] = {"is_admin": True}  # MOD — админ беседы ВК, своей роли нет
+    bot.loop.run_until_complete(bot.admin.check(PEER))
+    bot.vk.fail_upload = True  # проверяем текстовый вариант
+    run(bot, message("/статс 30", from_id=INVITER))
+    assert "Роль: 🛠Админ беседы" in bot.vk.edits[-1][2]
+    run(bot, message("/админы", from_id=INVITER))
+    assert "[id30|User30] - 🛠Админ беседы" in bot.vk.last()
+    # права при этом как у СА: может выдавать роли ниже себя
+    run(bot, message("/роль 20 га", from_id=MOD))
+    assert "получает роль «ГА»" in bot.vk.last()
+    # если выдать свою роль — показывается она
+    run(bot, message("/роль 30 руководитель", from_id=INVITER))
+    run(bot, message("/статс 30", from_id=INVITER))
+    assert "Роль: ⚜️Руководитель" in bot.vk.edits[-1][2]

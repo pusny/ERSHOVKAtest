@@ -88,6 +88,8 @@ class Access:
     is_vk_admin: bool = False
     role_names: list[str] = field(default_factory=list)
     explicit_roles: bool = False
+    # Права СА выданы автоматически, потому что человек — админ беседы ВК (своей роли нет).
+    vk_admin_role_implicit: bool = False
     perms: set[str] = field(default_factory=set)
     level: int = 0
 
@@ -179,6 +181,7 @@ class AccessService:
             if role:
                 roles.append(role)
                 names.add(VK_ADMIN_ROLE)
+                access.vk_admin_role_implicit = True
 
         if not roles and not await self.bot.settings.get(peer_id, "strict_access"):
             role = await repo.get_role(peer_id, "member")

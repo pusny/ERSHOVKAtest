@@ -330,7 +330,8 @@ async def cmd_staff(ctx: Ctx) -> None:
     if await bot.settings.get(ctx.peer_id, "vk_admin_has_admin_role"):
         vk_role = await repo.get_role(ctx.peer_id, VK_ADMIN_ROLE)
         for uid in await repo.vk_admins(ctx.peer_id):
-            offer(uid, vk_role["priority"] if vk_role else SYSTEM_ROLES[VK_ADMIN_ROLE][0], VK_ADMIN_ROLE)
+            # Своя роль важнее; без неё — подпись «Админ беседы» (права как у СА).
+            offer(uid, vk_role["priority"] if vk_role else SYSTEM_ROLES[VK_ADMIN_ROLE][0], "vk_admin")
 
     if not best:
         await ctx.reply("Админов в беседе пока нет.")

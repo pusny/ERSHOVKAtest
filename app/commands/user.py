@@ -13,6 +13,7 @@ from ..vk import VKAPIError
 from ..core.i18n import role_button, role_emoji
 from ..core.main_keyboard import main_keyboard
 from ..core.parsing import clean_label, safe_text
+from ..core.permissions import VK_ADMIN_ROLE
 from ..render.stats_card import StatsCard, render_stats_card
 from ..repo import now
 from .common import command, dt, log, mention
@@ -61,6 +62,8 @@ async def _stats_data(ctx: Ctx, target: int) -> dict:
 
     access = await bot.access.compute(peer, target)
     top_role = access.role_names[0] if access.role_names else None
+    if top_role == VK_ADMIN_ROLE and access.vk_admin_role_implicit:
+        top_role = "vk_admin"  # показываем «Админ беседы», а не СА
     rank, ranked = await repo.message_rank(peer, target)
     active_warns = await repo.count_mod(peer, target, "warns", True)
     threshold = await bot.settings.get(peer, "warn_threshold")
