@@ -382,7 +382,7 @@ def test_main_keyboard(bot):
     greet_kb = bot.vk.sent[-1][2]
     assert greet_kb == main_keyboard() and greet_kb["inline"] is False
     labels = [[b["action"]["label"] for b in row] for row in greet_kb["buttons"]]
-    assert labels == [["/хелп"], ["/админы", "/статс", "/топ"]]
+    assert labels == [["/админы", "/статс", "/хелп"]]
     # после приветствия обычные ответы клавиатуру повторно не шлют
     run(bot, message("/топ", from_id=INVITER))
     assert bot.vk.sent[-1][2] is None
