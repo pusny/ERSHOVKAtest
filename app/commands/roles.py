@@ -7,14 +7,17 @@ from typing import TYPE_CHECKING
 from ..core.context import Ctx
 from ..core.errors import UserError
 from ..core.i18n import (
-    PERMISSIONS, ROLE_ALIASES, perm_code, perm_codes, perm_from_input, role_button, role_from_input, role_title,
+    PERMISSIONS, ROLE_ALIASES, perm_code, perm_codes, perm_from_input, role_button, role_emoji, role_from_input, role_title,
 )
-from ..core.parsing import PERM_RE, ROLE_NAME_RE, safe_text
+from ..core.parsing import PERM_RE, ROLE_NAME_RE, clean_label, safe_text
 from ..core.permissions import ALL_KNOWN_NODES, DEFAULT_CUSTOM_PRIORITY, SYSTEM_ROLES
 from .common import check_hierarchy, command, log, mention
 
 if TYPE_CHECKING:
     from ..bot import Bot
+
+# В /админы попадают роли от этого уровня (ЗГА и выше).
+STAFF_MIN_PRIORITY = 20
 
 SUB_CREATE = {"create", "создать"}
 SUB_DELETE = {"delete", "удалить"}
@@ -300,29 +303,39 @@ async def cmd_rights(ctx: Ctx) -> None:
 
 
 async def cmd_staff(ctx: Ctx) -> None:
+    """«Никита Романов - 🥑Владелец»: у каждого — его самая высокая роль, от старших к младшим."""
     bot = ctx.bot
     repo = bot.repo
     conv = await repo.get_conversation(ctx.peer_id)
     if conv and conv["bot_is_admin"]:
         await bot.admin.check(ctx.peer_id, notify=False)
-    entries: dict[int, list[str]] = {}
+
+    best: dict[int, tuple[int, str]] = {}
+
+    def offer(uid: int, priority: int, name: str) -> None:
+        if uid > 0 and (uid not in best or priority > best[uid][0]):
+            best[uid] = (priority, name)
+
     if conv and conv["bot_owner_user_id"]:
-        entries.setdefault(conv["bot_owner_user_id"], []).append("владелец в боте")
-    for uid in await repo.vk_admins(ctx.peer_id):
-        entries.setdefault(uid, []).append("админ ВК")
-    for r in await repo.role_holders(ctx.peer_id, 50):
-        label = role_title(r["name"])
-        if r["name"] == "owner" and "владелец в боте" in entries.get(r["user_id"], []):
-            continue
-        if label not in entries.setdefault(r["user_id"], []):
-            entries[r["user_id"]].append(label)
-    if not entries:
-        await ctx.reply("Администрация беседы не найдена.")
+        offer(conv["bot_owner_user_id"], 100, "owner")
+    for r in await repo.role_holders(ctx.peer_id, STAFF_MIN_PRIORITY):
+        offer(r["user_id"], r["priority"], r["name"])
+    if await bot.settings.get(ctx.peer_id, "vk_admin_has_admin_role"):
+        admin_role = await repo.get_role(ctx.peer_id, "admin")
+        for uid in await repo.vk_admins(ctx.peer_id):
+            offer(uid, admin_role["priority"] if admin_role else 80, "admin")
+
+    if not best:
+        await ctx.reply("Админов в беседе пока нет.")
         return
-    names = await bot.users.mentions(ctx.peer_id, entries.keys())
-    lines = ["Администрация беседы:"] + [f"• {names[uid]} — {', '.join(tags)}" for uid, tags in entries.items()]
-    if not (conv and conv["bot_is_admin"]):
-        lines.append("\n(Без прав администратора бот не видит актуальный список админов ВК.)")
+    await bot.users.ensure(best.keys())
+    users = await repo.get_users(best.keys())
+    ordered = sorted(best.items(), key=lambda item: (-item[1][0], item[0]))
+    lines = ["Админы беседы", ""]
+    for uid, (_, role_name) in ordered:
+        user = users.get(uid)
+        name = clean_label(user["display_name"]) if user and user["display_name"] else f"id{uid}"
+        lines.append(f"[id{uid}|{name}] - {role_emoji(role_name)}{role_button(role_name)}")
     await ctx.reply("\n".join(lines))
 
 

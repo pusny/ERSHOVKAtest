@@ -143,6 +143,26 @@ def role_title(name: str) -> str:
     return ROLE_TITLES.get(name, name)
 
 
+ROLE_EMOJI = {
+    "owner": "🥑",
+    "руководитель": "🔥",
+    "admin": "🛠",
+    "замспецадмин": "⭐",
+    "спецадмин": "💎",
+    "moderator": "👮",
+    "згтс": "🛡",
+    "гтс": "⚙️",
+    "га": "🔰",
+    "зга": "🎖",
+    "member": "",
+}
+CUSTOM_ROLE_EMOJI = "🔹"
+
+
+def role_emoji(name: str) -> str:
+    return ROLE_EMOJI.get(name, CUSTOM_ROLE_EMOJI)
+
+
 def role_button(name: str) -> str:
     """Название с заглавной буквы — для кнопок и заголовков."""
     title = role_title(name)

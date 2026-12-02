@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from ..vk import PEER_OFFSET
 from .errors import UserError
 from .i18n import perm_code
+from .main_keyboard import main_keyboard
 from .parsing import MENTION_RE, parse_user_ref
 from .permissions import Access
 
@@ -50,9 +51,15 @@ class Ctx:
         self._replies += 1
         source = self.message.get("conversation_message_id") or self.message.get("id") or 0
         key = f"r:{self.peer_id}:{self.user_id}:{source}:{self._replies}"
-        return await self.bot.vk.send(
+        attach_main = keyboard is None and self.is_chat and await self.bot.needs_main_keyboard(self.peer_id)
+        if attach_main:
+            keyboard = main_keyboard()
+        cmid = await self.bot.vk.send(
             self.peer_id, text, keyboard=keyboard, mentions=mentions, parse_links=parse_links, dedup_key=key
         )
+        if attach_main:
+            await self.bot.mark_main_keyboard(self.peer_id)
+        return cmid
 
     async def setting(self, key: str) -> Any:
         return await self.bot.settings.get(self.peer_id, key)

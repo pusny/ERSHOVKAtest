@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Coroutine
 
 from .config import Config
+from .core.main_keyboard import MAIN_KEYBOARD_VERSION
 from .core.permissions import AccessService
 from .core.registry import Command, Registry
 from .core.router import Router
@@ -83,6 +84,12 @@ class Bot:
         self._tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             log.error("Ошибка фоновой задачи", exc_info=task.exception())
+
+    async def needs_main_keyboard(self, peer_id: int) -> bool:
+        return await self.repo.get_state(f"main_kb:{peer_id}") != MAIN_KEYBOARD_VERSION
+
+    async def mark_main_keyboard(self, peer_id: int) -> None:
+        await self.repo.set_state(f"main_kb:{peer_id}", MAIN_KEYBOARD_VERSION)
 
     @staticmethod
     def describe_vk_error(exc: VKAPIError) -> str:

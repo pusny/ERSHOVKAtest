@@ -10,6 +10,7 @@ from . import sanctions
 from .context import Ctx
 from .errors import UserError
 from .i18n import perm_code
+from .main_keyboard import main_keyboard
 from .parsing import safe_text, strip_bot_mention
 from .services import payload_of
 
@@ -194,8 +195,10 @@ class Router:
         owner_id = conv["bot_owner_user_id"] if conv else None
         owner = await bot.users.mention(peer_id, owner_id) if owner_id else "(не определён)"
         await bot.vk.send(
-            peer_id, GREETING.format(owner=owner), mentions=True, dedup_key=f"greet:{peer_id}:{inviter}:{cmid}"
+            peer_id, GREETING.format(owner=owner), keyboard=main_keyboard(), mentions=True,
+            dedup_key=f"greet:{peer_id}:{inviter}:{cmid}",
         )
+        await bot.mark_main_keyboard(peer_id)
         await bot.admin.check(peer_id)
 
     # ------------------------------------------------------------------ команды

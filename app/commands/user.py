@@ -7,6 +7,7 @@ from ..core import sanctions
 from ..core.context import Ctx
 from ..core.errors import UserError
 from ..core.i18n import role_title
+from ..core.main_keyboard import main_keyboard
 from ..core.parsing import safe_text
 from ..repo import now
 from .common import command, dt, log, mention
@@ -154,8 +155,13 @@ async def cmd_report(ctx: Ctx) -> None:
     await log(ctx, target, {"reason": reason, "cmid": reply.get("conversation_message_id")})
 
 
+async def cmd_keyboard(ctx: Ctx) -> None:
+    await ctx.reply("Кнопки команд включены — они внизу чата.", keyboard=main_keyboard())
+    await ctx.bot.mark_main_keyboard(ctx.peer_id)
+
+
 def register(bot: "Bot") -> None:
-    command(bot, "stats", ("stats", "инфо", "стата", "статистика"), "stats.self", cmd_stats,
+    command(bot, "stats", ("stats", "инфо", "статс", "стата", "статистика"), "stats.self", cmd_stats,
             "статистика своя или участника", "[цель]", cooldown=3, extra_perms=("stats.other",))
     command(bot, "top", ("top", "топ"), "top.view", cmd_top,
             "топ беседы", "[сообщения/варны/муты/кики/баны]", cooldown=5)
@@ -165,6 +171,8 @@ def register(bot: "Bot") -> None:
             "поиск по нику и имени", "<запрос>", cooldown=3)
     command(bot, "q", ("q", "выход", "выйти"), "q.self", cmd_q,
             "выйти из беседы", needs_bot_admin=True)
+    command(bot, "keyboard", ("keyboard", "кнопки", "клавиатура"), "help.view", cmd_keyboard,
+            "показать кнопки команд внизу чата", cooldown=10)
     command(bot, "rules", ("rules", "правила"), "rules.view", cmd_rules, "правила беседы", cooldown=5)
     command(bot, "report", ("report", "жалоба", "репорт"), "report.use", cmd_report,
             "пожаловаться на сообщение (ответом)", "[причина]", cooldown=60)

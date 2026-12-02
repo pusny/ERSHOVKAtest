@@ -348,3 +348,37 @@ def test_nick_list_format(bot):
     text = bot.vk.last()
     assert "[id10|User10] - Менеджер" in text
     assert "ID 10" not in text and "1." not in text
+
+
+def test_staff_list_with_emoji(bot):
+    invite_bot(bot)
+    run(bot, message("привет", from_id=MEMBER))
+    run(bot, message("/роль 20 руководитель", from_id=INVITER))
+    run(bot, message("/роль 30 зга", from_id=INVITER))
+    run(bot, message("/админы", from_id=MEMBER))
+    text = bot.vk.last()
+    assert text.startswith("Админы беседы")
+    lines = text.splitlines()
+    assert lines[2] == "[id10|User10] - 🥑Владелец"
+    assert lines[3] == "[id20|User20] - 🔥Руководитель"
+    assert lines[4] == "[id30|User30] - 🎖ЗГА"
+
+
+def test_main_keyboard(bot):
+    from app.core.main_keyboard import main_keyboard
+
+    invite_bot(bot)
+    greet_kb = bot.vk.sent[-1][2]
+    assert greet_kb == main_keyboard() and greet_kb["inline"] is False
+    labels = [[b["action"]["label"] for b in row] for row in greet_kb["buttons"]]
+    assert labels == [["/хелп"], ["/админы", "/статс", "/топ"]]
+    # после приветствия обычные ответы клавиатуру повторно не шлют
+    run(bot, message("/топ", from_id=INVITER))
+    assert bot.vk.sent[-1][2] is None
+    # беседа, где клавиатуры ещё не было (бот добавлен до обновления), получает её с первым ответом
+    bot.loop.run_until_complete(bot.repo.set_state(f"main_kb:{PEER}", "old"))
+    run(bot, message("/статс", from_id=INVITER))
+    assert bot.vk.sent[-1][2] == main_keyboard()
+    assert "Статистика" in bot.vk.last()
+    run(bot, message("/кнопки", from_id=INVITER))
+    assert bot.vk.sent[-1][2] == main_keyboard()

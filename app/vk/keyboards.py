@@ -24,3 +24,13 @@ def link(label: str, url: str) -> dict:
 
 def inline(rows: list[list[dict]]) -> dict:
     return {"inline": True, "buttons": [row for row in rows if row]}
+
+
+def text_button(label: str, color: str = "secondary") -> dict:
+    """Обычная кнопка: по нажатию отправляет в чат свой текст (например, «/хелп»)."""
+    return {"action": {"type": "text", "label": label[:40], "payload": "{}"}, "color": color}
+
+
+def reply_keyboard(rows: list[list[dict]]) -> dict:
+    """Постоянная клавиатура внизу чата (не inline)."""
+    return {"one_time": False, "inline": False, "buttons": [row for row in rows if row]}
