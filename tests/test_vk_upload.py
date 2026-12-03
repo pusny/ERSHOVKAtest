@@ -39,3 +39,24 @@ def test_upload_does_not_retry_without_rights(monkeypatch):
 
 async def _noop():
     return None
+
+
+class _PagedAPI:
+    def __init__(self, total):
+        self.total = total
+        self.calls = []
+
+    async def call(self, method, **params):
+        self.calls.append(params)
+        off, cnt = params["offset"], params["count"]
+        ids = range(off + 1, min(off + cnt, self.total) + 1)
+        return {"count": self.total, "items": [{"member_id": i} for i in ids],
+                "profiles": [{"id": i} for i in ids]}
+
+
+def test_get_members_reads_all_pages():
+    api = _PagedAPI(450)
+    vk = VK(api=api, group_id=1)  # type: ignore[arg-type]
+    data = asyncio.run(vk.get_members(2_000_000_001))
+    assert len(data["items"]) == 450 and data["count"] == 450
+    assert [c["offset"] for c in api.calls] == [0, 200, 400]

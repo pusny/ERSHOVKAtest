@@ -18,8 +18,9 @@ _TRUE = {"1", "true", "yes", "on", "да", "вкл", "включить", "+"}
 _FALSE = {"0", "false", "no", "off", "нет", "выкл", "выключить", "-"}
 
 # Значения санкции: внутреннее -> русское.
-ENUM_RU = {"mute": "мут", "ban": "бан", "kick": "кик"}
+ENUM_RU = {"mute": "мут", "ban": "бан", "kick": "кик", "all": "@all", "active": "активные"}
 _ENUM_FROM_RU = {v: k for k, v in ENUM_RU.items()}
+_ENUM_FROM_RU.update({"все": "all", "активных": "active", "недавно активные": "active"})
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,12 @@ SPECS: dict[str, SettingSpec] = {s.key: s for s in [
                 lambda c: c.vk_admin_has_admin_role),
     SettingSpec("mailing_cooldown_seconds", "пауза рассылки", "int", "пауза между рассылками, сек",
                 lambda c: c.mailing_cooldown_seconds, 0, 86400),
+    SettingSpec("call_mention_limit", "порог зова", "int",
+                "до скольких участников /зов упоминает каждого (больше — «большой зов»)",
+                lambda c: 100, 2, 1000),
+    SettingSpec("call_big_mode", "большой зов", "enum",
+                "что делать, если участников больше порога: @all или звать недавно активных",
+                lambda c: "all", choices=("all", "active")),
     SettingSpec("reply_unknown", "ответ на неизвестные", "bool", "отвечать на неизвестные команды",
                 lambda c: True),
     SettingSpec("rules", "правила", "text", "правила беседы (/правила)", lambda c: "", max_length=3000),

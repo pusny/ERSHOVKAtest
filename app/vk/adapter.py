@@ -268,9 +268,31 @@ class VK:
     async def leave(self, peer_id: int) -> None:
         await self.api.call("messages.removeChatUser", chat_id=chat_id_of(peer_id), member_id=self.bot_member_id)
 
-    async def get_members(self, peer_id: int) -> dict:
-        """messages.getConversationMembers — доступно только если бот администратор беседы."""
-        return await self.api.call("messages.getConversationMembers", peer_id=peer_id, fields="first_name,last_name,screen_name")
+    async def get_members(self, peer_id: int, page_size: int = 200) -> dict:
+        """Все участники беседы (messages.getConversationMembers, порциями по 200).
+
+        Доступно только если бот — администратор беседы.
+        """
+        items: list[dict] = []
+        profiles: list[dict] = []
+        groups: list[dict] = []
+        offset = 0
+        total = None
+        while True:
+            resp = await self.api.call(
+                "messages.getConversationMembers", peer_id=peer_id, offset=offset, count=page_size,
+                fields="first_name,last_name,screen_name",
+            ) or {}
+            batch = resp.get("items", [])
+            items += batch
+            profiles += resp.get("profiles", [])
+            groups += resp.get("groups", [])
+            total = resp.get("count", total)
+            offset += page_size
+            if not batch or len(batch) < page_size or (total is not None and offset >= total):
+                break
+        return {"count": total if total is not None else len(items), "items": items,
+                "profiles": profiles, "groups": groups}
 
     async def restrict(self, peer_id: int, user_id: int, read_only: bool, seconds: int | None = None) -> None:
         """Ограничение на отправку сообщений (режим «только чтение»)."""

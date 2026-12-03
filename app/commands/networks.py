@@ -211,17 +211,37 @@ def _text_after(text: str, n_words: int) -> str:
     return text[words[n_words - 1].end():].strip()
 
 
+ACTIVE_WINDOW = 86400   # «недавно активные» — писали за последние сутки
+ACTIVE_CAP = 300        # и не больше стольких упоминаний
+
+
+async def _mention_lines(bot: "Bot", peer_id: int, user_ids: list[int]) -> list[str]:
+    labels = await bot.users.labels(peer_id, user_ids)
+    links = [f"[id{u}|{labels[u]}]" for u in user_ids]
+    return [", ".join(links[i : i + MENTIONS_PER_LINE]) for i in range(0, len(links), MENTIONS_PER_LINE)]
+
+
 async def _call_mentions(bot: "Bot", peer_id: int, exclude: int) -> list[str]:
-    """Упоминания всех известных участников беседы — строками по 10, чтобы длинные зовы делились аккуратно."""
+    """Кого и как звать. Смешанный режим:
+    - участников не больше «порога зова» — упоминаем каждого (строками по 10);
+    - больше — «большой зов»: одно @all или упоминание писавших за сутки.
+    """
     conv = await bot.repo.get_conversation(peer_id)
     if conv and conv["bot_is_admin"]:
         await bot.admin.check(peer_id, notify=False)  # свежий список участников из ВК
     members = [u for u in await bot.repo.members_in_chat(peer_id) if u > 0 and u != exclude]
     if not members:
         return []
-    labels = await bot.users.labels(peer_id, members)
-    links = [f"[id{u}|{labels[u]}]" for u in members]
-    return [", ".join(links[i : i + MENTIONS_PER_LINE]) for i in range(0, len(links), MENTIONS_PER_LINE)]
+    limit = await bot.settings.get(peer_id, "call_mention_limit")
+    if len(members) <= limit:
+        return await _mention_lines(bot, peer_id, members)
+    if await bot.settings.get(peer_id, "call_big_mode") == "active":
+        since = now() - ACTIVE_WINDOW
+        active = [r["user_id"] for r in await bot.repo.online(peer_id, since) if r["user_id"] not in (exclude,)]
+        active = [u for u in active if u > 0][:ACTIVE_CAP]
+        if active:
+            return [f"(позваны писавшие за сутки: {len(active)})"] + await _mention_lines(bot, peer_id, active)
+    return ["@all"]
 
 
 def _call_text(ctx: Ctx, skip_words: int) -> str:

@@ -625,3 +625,28 @@ def test_roles_v3_adds_call_without_reset(bot):
     run(bot, message("привет", from_id=MEMBER))
     perms = loop.run_until_complete(repo.role_perms([ga["id"]]))[ga["id"]]
     assert "call.chat" in perms and "moderation.kick" not in perms
+
+
+def test_call_mixed_mode(bot):
+    invite_bot(bot)
+    grant_admin(bot)  # кроме зовущего (10) в беседе 20 и 30
+    run(bot, message("/настройки порог зова 2", from_id=INVITER))
+    run(bot, message("/зов", from_id=INVITER))
+    assert "[id20|" in bot.vk.last() and "@all" not in bot.vk.last()  # 2 ≤ порога — каждого
+    # участников больше порога -> один @all
+    bot.vk.members[40] = {}
+    run(bot, message("/настройки порог зова 2", from_id=INVITER))
+    bot.cooldowns._last.clear()
+    run(bot, message("/зов Сбор", from_id=INVITER))
+    text = bot.vk.last()
+    assert text.endswith("@all") and "[id20|" not in text and "Сбор" in text
+    # режим «активные»: зовём только писавших за сутки
+    run(bot, message("/настройки большой зов активные", from_id=INVITER))
+    assert "= активные" in bot.vk.last()
+    run(bot, message("привет", from_id=MOD))
+    bot.cooldowns._last.clear()
+    run(bot, message("/зов", from_id=INVITER))
+    text = bot.vk.last()
+    assert "(позваны писавшие за сутки: 1)" in text and "[id30|" in text and "[id40|" not in text
+    run(bot, message("/настройки большой зов @all", from_id=INVITER))
+    assert "= @all" in bot.vk.last()
