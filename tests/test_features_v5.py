@@ -177,6 +177,12 @@ def test_panel_unreg_and_reaction(bot):
     run(bot, {"type": "message_reaction_event", "event_id": "react2",
               "object": {"peer_id": PEER, "reacted_id": MEMBER, "cmid": 78, "reaction_id": 2}})
     assert bot.vk.deleted == [77]
+    # сообщение админа беседы ВК удалить нельзя — бот предупреждает
+    bot.vk.undeletable.add(79)
+    run(bot, {"type": "message_reaction_event", "event_id": "react3",
+              "object": {"peer_id": PEER, "reacted_id": INVITER, "cmid": 79, "reaction_id": 2}})
+    assert 79 not in bot.vk.deleted
+    assert bot.vk.last().startswith("⚠️ Не удалось удалить сообщение: ВКонтакте не даёт")
 
 
 def test_panel_hidden_from_help(bot):

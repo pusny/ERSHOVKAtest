@@ -22,6 +22,7 @@ class FakeVK:
         self.attachments: list[str | None] = []
         self.uploads: list[bytes] = []
         self.edit_attachments: list[str | None] = []
+        self.undeletable: set[int] = set()  # cmid, которые «ВК» не даёт удалить
         self.fail_upload = False
         self.edits: list[tuple[int, int, str]] = []
         self.kicked: list[tuple[int, int]] = []
@@ -61,7 +62,9 @@ class FakeVK:
         pass
 
     async def delete_messages(self, peer_id, cmids):
-        self.deleted.extend(cmids)
+        failed = [c for c in cmids if c in self.undeletable]
+        self.deleted.extend(c for c in cmids if c not in self.undeletable)
+        return failed
 
     async def kick(self, peer_id, user_id):
         self.kicked.append((peer_id, user_id))

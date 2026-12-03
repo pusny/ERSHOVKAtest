@@ -249,11 +249,23 @@ class VK:
         except VKAPIError as exc:
             log.debug("sendMessageEventAnswer: %s", exc)
 
-    async def delete_messages(self, peer_id: int, cmids: Iterable[int]) -> None:
+    async def delete_messages(self, peer_id: int, cmids: Iterable[int]) -> list[int]:
+        """Удалить сообщения у всех. Возвращает cmid, которые ВК удалить не дал
+        (например, сообщения админов беседы). Ошибка запроса целиком — исключение VKAPIError."""
         ids = [c for c in cmids if c]
         if not ids:
-            return
-        await self.api.call("messages.delete", peer_id=peer_id, cmids=ids, delete_for_all=1)
+            return []
+        resp = await self.api.call("messages.delete", peer_id=peer_id, cmids=ids, delete_for_all=1)
+        failed: list[int] = []
+        if isinstance(resp, list):
+            for item in resp:
+                if isinstance(item, dict) and (item.get("error") or item.get("response") == 0):
+                    cmid = item.get("conversation_message_id") or item.get("cmid")
+                    if cmid:
+                        failed.append(int(cmid))
+        elif isinstance(resp, dict):
+            failed = [int(k) for k, v in resp.items() if str(k).isdigit() and not v]
+        return failed
 
     async def pin(self, peer_id: int, cmid: int) -> None:
         await self.api.call("messages.pin", peer_id=peer_id, conversation_message_id=cmid)

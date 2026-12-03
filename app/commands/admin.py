@@ -318,20 +318,23 @@ async def cmd_clean(ctx: Ctx) -> None:
     for i in range(0, len(cmids), 100):
         batch = cmids[i : i + 100]
         try:
-            await bot.vk.delete_messages(ctx.peer_id, batch)
-            deleted += len(batch)
+            refused = await bot.vk.delete_messages(ctx.peer_id, batch) or []
+            deleted += len(batch) - len(refused)
+            failed += len(refused)
         except VKAPIError:
             # Пачка не удалилась целиком (например, есть сообщения старше суток) — пробуем по одному.
             for c in batch:
                 try:
-                    await bot.vk.delete_messages(ctx.peer_id, [c])
-                    deleted += 1
+                    if await bot.vk.delete_messages(ctx.peer_id, [c]):
+                        failed += 1
+                    else:
+                        deleted += 1
                 except VKAPIError:
                     failed += 1
     await log(ctx, None, {"requested": count, "deleted": deleted, "failed": failed})
     text = f"🧹 Удалено сообщений: {max(0, deleted - 1)}."
     if failed:
-        text += f" Не удалось удалить: {failed} (ВК не даёт удалять сообщения старше суток)."
+        text += f" Не удалось удалить: {failed} (ВК не даёт удалять сообщения админов беседы и старше суток)."
     await bot.vk.send(ctx.peer_id, text, dedup_key=f"clean:{ctx.peer_id}:{cmid}")
 
 

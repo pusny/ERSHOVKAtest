@@ -73,11 +73,11 @@ class Guard:
         if not cmid:
             return False
         try:
-            await self.bot.vk.delete_messages(peer_id, [cmid])
-            return True
+            failed = await self.bot.vk.delete_messages(peer_id, [cmid])
         except VKAPIError as exc:
             log.debug("Не удалось удалить сообщение: %s", exc)
             return False
+        return cmid not in (failed or [])
 
     async def _notice(self, peer_id: int, key: tuple, text: str) -> None:
         now = time.monotonic()
@@ -187,8 +187,17 @@ class Guard:
         access = await bot.access.compute(peer_id, user_id)
         if not access.can("panel.use"):
             return
-        if await self._bot_admin(peer_id) and await self._delete(peer_id, int(cmid)):
+        if not await self._bot_admin(peer_id):
+            await self._notice(peer_id, ("react_fail", peer_id, user_id),
+                               "⚠️ Не удалось удалить сообщение: у бота нет прав администратора в беседе.")
+            return
+        if await self._delete(peer_id, int(cmid)):
             await bot.repo.log_action(peer_id, user_id, None, "reaction.delete", {"cmid": cmid}, "ok")
+            return
+        await bot.repo.log_action(peer_id, user_id, None, "reaction.delete", {"cmid": cmid}, "vk_refused")
+        await self._notice(peer_id, ("react_fail", peer_id, user_id),
+                           "⚠️ Не удалось удалить сообщение: ВКонтакте не даёт удалять сообщения админов беседы "
+                           "(и сообщения старше суток).")
 
     # ------------------------------------------------------------------ антирейд
     async def on_join(self, peer_id: int, member_id: int, inviter_id: int) -> bool:
