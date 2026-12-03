@@ -40,7 +40,7 @@ ZGA_PERMS = MEMBER_PERMS + [
     "moderation.warn", "moderation.warnlist", "moderation.mutlist", "moderation.banlist",
 ]
 GA_PERMS = ZGA_PERMS + ["moderation.mute", "moderation.unmute", "moderation.unwarn"]
-GTS_PERMS = GA_PERMS + ["moderation.kick", "nick.other", "nick.reset.other", "pin.use"]
+GTS_PERMS = GA_PERMS + ["moderation.kick", "nick.other", "nick.reset.other", "pin.use", "call.chat"]
 ZGTS_PERMS = GTS_PERMS + ["moderation.ban", "moderation.unban"]
 ZSA_PERMS = ZGTS_PERMS + ["roles.manage", "project.manage", "settings.view", "say.use"]
 SA_PERMS = ZSA_PERMS + ["settings.edit", "nick.reset.all", "mailing.use", "global.join", "global.leave"]
@@ -64,12 +64,17 @@ RETIRED_ROLES = ("admin", "moderator")
 # Какую роль получают админы беседы ВК (если включено «админы вк»).
 VK_ADMIN_ROLE = "спецадмин"
 # При смене версии системные роли в беседах приводятся к значениям выше (приоритет, описание, права).
-ROLES_VERSION = "2"
+ROLES_VERSION = "3"
+# Права, добавленные в версиях ролей: при обновлении с прошлой версии они дописываются
+# к системным ролям, у которых есть по умолчанию, — без сброса ручных правок прав.
+ROLE_ADDITIONS: dict[str, list[str]] = {
+    "3": ["call.chat"],
+}
 
 # Порядок уровней в справке (/хелп), от младшего к старшему.
 HELP_LEVELS = ["member", "зга", "га", "гтс", "згтс", "замспецадмин", "спецадмин", "руководитель", "owner"]
 
-ALL_KNOWN_NODES = sorted(set(ADMIN_PERMS) | {"botowner.conversations"})
+ALL_KNOWN_NODES = sorted(set(ADMIN_PERMS) | set(HEAD_PERMS) | {"botowner.conversations"})
 
 
 def node_matches(granted: str, required: str) -> bool:
@@ -112,7 +117,20 @@ class AccessService:
         """Приводит системные роли беседы к текущей версии (один раз на версию)."""
         repo = self.bot.repo
         key = f"roles_v:{peer_id}"
-        if await repo.get_state(key) == ROLES_VERSION:
+        stored = await repo.get_state(key)
+        if stored == ROLES_VERSION:
+            return
+        if stored is not None and stored.isdigit() and int(stored) >= 2:
+            # Бережное обновление: только дописываем новые права.
+            for version in range(int(stored) + 1, int(ROLES_VERSION) + 1):
+                for node in ROLE_ADDITIONS.get(str(version), []):
+                    for name, (_, _, perms) in SYSTEM_ROLES.items():
+                        if node not in perms:
+                            continue
+                        role = await repo.get_role(peer_id, name)
+                        if role is not None:
+                            await repo.add_role_perm(role["id"], node)
+            await repo.set_state(key, ROLES_VERSION)
             return
         for name, (priority, description, perms) in SYSTEM_ROLES.items():
             role = await repo.get_role(peer_id, name)

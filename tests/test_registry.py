@@ -37,7 +37,7 @@ SPEC_ALIASES = {
     "rights": "rights", "права": "rights",
     "staff": "staff", "инфо админы": "staff", "стафф": "staff",
     "settings": "settings", "настройки": "settings", "сеттингс": "settings",
-    "mailing": "mailing", "зов": "mailing", "рассылка": "mailing",
+    "mailing": "mailing", "зов": "call", "рассылка": "mailing",
     "+global": "+global", "+глобал": "+global", "создатьсетку": "+global",
     "-global": "-global", "-глобал": "-global", "удалитьсетку": "-global",
     "global join": "global.join", "глобал вход": "global.join", "сетка вход": "global.join",

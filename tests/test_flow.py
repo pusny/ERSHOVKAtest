@@ -572,3 +572,56 @@ def test_given_role_beats_chat_admin_label(bot):
     # права админа беседы при этом остаются (как у СА): может выдать ЗГА
     run(bot, message("/роль 20 зга", from_id=MOD))
     assert "получает роль «ЗГА»" in bot.vk.last()
+
+
+def test_call_in_chat(bot):
+    invite_bot(bot)
+    grant_admin(bot)  # ВК отдаёт участников: 10 (создатель), 20, 30
+    run(bot, message("/зов Сбор в 20:00", from_id=INVITER))
+    text = bot.vk.last()
+    assert text.startswith("📢 Зов от User10\nСбор в 20:00")
+    assert "[id20|User20]" in text and "[id30|User30]" in text and "[id10|" not in text
+    # обычный участник звать не может (право «зов» — с ГТС)
+    run(bot, message("/зов", from_id=MEMBER))
+    assert "требуется право «зов»" in bot.vk.last()
+    run(bot, message("/роль 20 гтс", from_id=INVITER))
+    run(bot, message("/зов", from_id=MEMBER))
+    assert bot.vk.last().startswith("📢 Зов от User20")
+
+
+def test_call_network_and_autojoin(bot):
+    other = PEER + 1
+    invite_bot(bot)
+    grant_admin(bot)
+    run(bot, message("/+глобал ершовка", from_id=INVITER))
+    assert "Эта беседа уже подключена к ней" in bot.vk.last()
+    # вторая беседа той же сети
+    run(bot, message(from_id=INVITER, peer_id=other, action={"type": "chat_invite_user", "member_id": -GROUP_ID}))
+    run(bot, message("привет", from_id=MOD, peer_id=other))
+    run(bot, message("/сетка вход ершовка", from_id=INVITER, peer_id=other))
+    assert "подключена" in bot.vk.last()
+    sent_before = len(bot.vk.sent)
+    run(bot, message("/зов сетка ершовка Общий сбор", from_id=INVITER))
+    new = bot.vk.sent[sent_before:]
+    peers = [p for p, _, _ in new]
+    assert PEER in peers and other in peers
+    other_text = next(t for p, t, _ in new if p == other)
+    assert "Зов сетки «ершовка»" in other_text and "Общий сбор" in other_text and "[id30|" in other_text
+    assert "доставлено в 2 из 2" in bot.vk.last()
+    # чужая сетка: из беседы вне сетки и не владельцем — нельзя
+    bot.loop.run_until_complete(bot.repo.create_network("другая", MOD))
+    run(bot, message("/зов сетка другая", from_id=INVITER))
+    assert "можно из её беседы или её владельцу" in bot.vk.last()
+
+
+def test_roles_v3_adds_call_without_reset(bot):
+    invite_bot(bot)
+    repo, loop = bot.repo, bot.loop
+    ga = loop.run_until_complete(repo.get_role(PEER, "гтс"))
+    loop.run_until_complete(repo.remove_role_perm(ga["id"], "call.chat"))
+    loop.run_until_complete(repo.remove_role_perm(ga["id"], "moderation.kick"))  # ручная правка пользователя
+    loop.run_until_complete(repo.set_state(f"roles_v:{PEER}", "2"))
+    bot.access._synced.clear()
+    run(bot, message("привет", from_id=MEMBER))
+    perms = loop.run_until_complete(repo.role_perms([ga["id"]]))[ga["id"]]
+    assert "call.chat" in perms and "moderation.kick" not in perms

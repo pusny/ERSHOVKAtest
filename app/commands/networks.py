@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import sqlite3
 from typing import TYPE_CHECKING
 
@@ -24,7 +25,8 @@ GLOBAL_USAGE = (
     "/сетка выход — отключить беседу\n"
     "/сетка список — список сеток\n"
     "/сетка инфо [название] — информация о сетке\n"
-    "/рассылка <текст> — рассылка по беседам сетки"
+    "/рассылка <текст> — рассылка по беседам сетки\n"
+    "/зов сетка <название> [текст] — позвать всех во всех беседах сетки"
 )
 
 
@@ -53,13 +55,22 @@ async def cmd_global_help(ctx: Ctx) -> None:
 
 
 async def cmd_create(ctx: Ctx) -> None:
+    bot = ctx.bot
     name = _name_arg(ctx)
     try:
-        await ctx.bot.repo.create_network(name, ctx.user_id)
+        network_id = await bot.repo.create_network(name, ctx.user_id)
     except sqlite3.IntegrityError as exc:
         raise UserError(f"Сетка «{name}» уже существует.") from exc
     await log(ctx, None, {"network": name})
-    await ctx.reply(f"Сетка «{name}» создана, вы её владелец.\nПодключить эту беседу: /сетка вход {name}")
+    # Беседа, где создали сетку, сразу в неё входит (если ещё не состоит в другой).
+    current = await bot.repo.network_of(ctx.peer_id)
+    if current is None:
+        await bot.repo.join_network(network_id, ctx.peer_id)
+        await ctx.reply(f"Сетка «{name}» создана, вы её владелец. Эта беседа уже подключена к ней.\n"
+                        f"Подключить другую беседу: /сетка вход {name} (написать в той беседе)")
+    else:
+        await ctx.reply(f"Сетка «{name}» создана, вы её владелец.\n"
+                        f"Эта беседа осталась в сетке «{current['name']}». Перейти: /сетка выход, затем /сетка вход {name}")
 
 
 async def cmd_delete(ctx: Ctx) -> None:
@@ -185,6 +196,104 @@ async def cmd_mailing(ctx: Ctx) -> None:
     await ctx.reply(report)
 
 
+# ====================================================================== /зов
+NETWORK_WORDS = {"сетка", "сетке", "сетку", "сеть", "network", "global"}
+MENTIONS_PER_LINE = 10
+_WORD_RE = re.compile(r"\S+")
+
+
+def _text_after(text: str, n_words: int) -> str:
+    words = list(_WORD_RE.finditer(text))
+    if n_words <= 0:
+        return text.strip()
+    if n_words > len(words):
+        return ""
+    return text[words[n_words - 1].end():].strip()
+
+
+async def _call_mentions(bot: "Bot", peer_id: int, exclude: int) -> list[str]:
+    """Упоминания всех известных участников беседы — строками по 10, чтобы длинные зовы делились аккуратно."""
+    conv = await bot.repo.get_conversation(peer_id)
+    if conv and conv["bot_is_admin"]:
+        await bot.admin.check(peer_id, notify=False)  # свежий список участников из ВК
+    members = [u for u in await bot.repo.members_in_chat(peer_id) if u > 0 and u != exclude]
+    if not members:
+        return []
+    labels = await bot.users.labels(peer_id, members)
+    links = [f"[id{u}|{labels[u]}]" for u in members]
+    return [", ".join(links[i : i + MENTIONS_PER_LINE]) for i in range(0, len(links), MENTIONS_PER_LINE)]
+
+
+def _call_text(ctx: Ctx, skip_words: int) -> str:
+    text = _text_after(ctx.args_text, skip_words)
+    if not text and ctx.reply_message:
+        text = (ctx.reply_message.get("text") or "").strip()
+    return safe_text(text, 1500) if text else ""
+
+
+async def cmd_call(ctx: Ctx) -> None:
+    if ctx.args and ctx.args[0].lower() in NETWORK_WORDS:
+        await _call_network(ctx)
+        return
+    bot = ctx.bot
+    lines = await _call_mentions(bot, ctx.peer_id, ctx.user_id)
+    if not lines:
+        conv = await bot.repo.get_conversation(ctx.peer_id)
+        hint = "" if conv and conv["bot_is_admin"] else (
+            " Бот знает только тех, кто писал в беседе — выдайте ему права администратора, чтобы звать всех."
+        )
+        raise UserError("Звать некого: в беседе нет других участников." + hint)
+    author = (await bot.users.labels(ctx.peer_id, [ctx.user_id]))[ctx.user_id]
+    text = _call_text(ctx, 0)
+    body = f"📢 Зов от {author}" + (f"\n{text}" if text else "") + "\n\n" + "\n".join(lines)
+    await ctx.reply(body, mentions=True)
+    await log(ctx, None, {"mentions": sum(len(l.split(", ")) for l in lines)}, command="call.chat")
+
+
+async def _call_network(ctx: Ctx) -> None:
+    bot = ctx.bot
+    ctx.require("mailing.use")
+    if len(ctx.args) < 2:
+        raise UserError("Использование: /зов сетка <название> [текст]")
+    network = await _network_or_error(bot, ctx.args[1])
+    current = await bot.repo.network_of(ctx.peer_id)
+    in_network = current is not None and current["id"] == network["id"]
+    if not in_network and not _is_network_owner(ctx, network):
+        raise UserError(f"Звать по сетке «{network['name']}» можно из её беседы или её владельцу.")
+
+    cooldown = await ctx.setting("mailing_cooldown_seconds")
+    state_key = f"call_net_last:{network['id']}"
+    last = int(await bot.repo.get_state(state_key) or 0)
+    assert ctx.access is not None
+    if not ctx.access.is_bot_owner and cooldown and now() - last < cooldown:
+        raise UserError(f"Зов по сетке можно повторить через {cooldown - (now() - last)} сек.")
+    await bot.repo.set_state(state_key, str(now()))
+
+    text = _call_text(ctx, 2)
+    author = (await bot.users.labels(ctx.peer_id, [ctx.user_id]))[ctx.user_id]
+    conv = await bot.repo.get_conversation(ctx.peer_id)
+    source = conv["title"] if conv and conv["title"] else f"беседа {ctx.peer_id}"
+    header = f"📢 Зов сетки «{network['name']}»\nОт: {author} ({source})" + (f"\n\n{text}" if text else "")
+
+    targets = [c for c in await bot.repo.network_conversations(network["id"]) if c["status"] == "active"]
+    delivered, failed = 0, []
+    for c in targets:
+        lines = await _call_mentions(bot, c["id"], ctx.user_id)
+        body = header + ("\n\n" + "\n".join(lines) if lines else "")
+        try:
+            await bot.vk.send(c["id"], body, mentions=True, dedup_key=f"callnet:{ctx.peer_id}:{ctx.cmid}:{c['id']}")
+            delivered += 1
+        except VKAPIError as exc:
+            failed.append(f"{c['title'] or c['id']} ({exc.code})")
+        await asyncio.sleep(0.2)
+    await log(ctx, None, {"network": network["name"], "delivered": delivered, "failed": len(failed)},
+              command="call.network")
+    report = f"Зов по сетке «{network['name']}»: доставлено в {delivered} из {len(targets)} бесед."
+    if failed:
+        report += "\nНе доставлено: " + ", ".join(failed[:20])
+    await ctx.reply(report)
+
+
 def register(bot: "Bot") -> None:
     adm = {"category": "admin"}
     command(bot, "global", ("global", "сетка", "глобал"), "global.list", cmd_global_help, "справка по сеткам", scope="any")
@@ -200,6 +309,9 @@ def register(bot: "Bot") -> None:
             "список сеток", scope="any", cooldown=3)
     command(bot, "global.info", ("global info", "сетка инфо", "глобал инфо"), "global.info", cmd_info,
             "информация о сетке", "[название]", cooldown=3)
-    command(bot, "mailing", ("mailing", "рассылка", "зов"), "mailing.use", cmd_mailing,
+    command(bot, "mailing", ("mailing", "рассылка"), "mailing.use", cmd_mailing,
             "рассылка по беседам сетки", "<текст>", **adm)
+    command(bot, "call", ("call", "зов"), "call.chat", cmd_call,
+            "позвать всех участников беседы; по сетке — /зов сетка <название>", "[текст]",
+            category="mod", cooldown=30)
     bot.confirm.register("global.delete", "global.delete", confirm_delete)
