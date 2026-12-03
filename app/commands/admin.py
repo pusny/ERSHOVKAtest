@@ -314,19 +314,24 @@ async def cmd_clean(ctx: Ctx) -> None:
         raise UserError("Не удалось определить сообщение команды.")
     # Сообщения в беседе нумеруются подряд: удаляем команду и count сообщений перед ней.
     cmids = [c for c in range(cmid, cmid - count - 1, -1) if c > 0]
-    deleted, failed = 0, 0
+    deleted, failed, admin_refused = 0, 0, 0
     for i in range(0, len(cmids), 100):
         batch = cmids[i : i + 100]
         try:
-            refused = await bot.vk.delete_messages(ctx.peer_id, batch) or []
+            refused = await bot.vk.delete_messages(ctx.peer_id, batch) or {}
             deleted += len(batch) - len(refused)
             failed += len(refused)
+            if isinstance(refused, dict):
+                admin_refused += sum(1 for r in refused.values() if "admin" in r.lower())
         except VKAPIError:
             # Пачка не удалилась целиком (например, есть сообщения старше суток) — пробуем по одному.
             for c in batch:
                 try:
-                    if await bot.vk.delete_messages(ctx.peer_id, [c]):
+                    refused_one = await bot.vk.delete_messages(ctx.peer_id, [c])
+                    if refused_one:
                         failed += 1
+                        if isinstance(refused_one, dict) and "admin" in refused_one.get(c, "").lower():
+                            admin_refused += 1
                     else:
                         deleted += 1
                 except VKAPIError:
@@ -334,7 +339,10 @@ async def cmd_clean(ctx: Ctx) -> None:
     await log(ctx, None, {"requested": count, "deleted": deleted, "failed": failed})
     text = f"🧹 Удалено сообщений: {max(0, deleted - 1)}."
     if failed:
-        text += f" Не удалось удалить: {failed} (ВК не даёт удалять сообщения старше суток)."
+        text += f" Не удалось удалить: {failed}"
+        if admin_refused:
+            text += f", из них {admin_refused} — сообщения админов беседы (их удаляет только создатель беседы)"
+        text += "."
     await bot.vk.send(ctx.peer_id, text, dedup_key=f"clean:{ctx.peer_id}:{cmid}")
 
 

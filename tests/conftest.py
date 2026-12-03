@@ -62,7 +62,7 @@ class FakeVK:
         pass
 
     async def delete_messages(self, peer_id, cmids):
-        failed = [c for c in cmids if c in self.undeletable]
+        failed = {c: "Access denied: message can not be deleted (admin message)" for c in cmids if c in self.undeletable}
         self.deleted.extend(c for c in cmids if c not in self.undeletable)
         return failed
 

@@ -249,24 +249,25 @@ class VK:
         except VKAPIError as exc:
             log.debug("sendMessageEventAnswer: %s", exc)
 
-    async def delete_messages(self, peer_id: int, cmids: Iterable[int]) -> list[int]:
-        """Удалить сообщения у всех. Возвращает cmid, которые ВК удалить не дал
-        (например, сообщения админов беседы). Ошибка запроса целиком — исключение VKAPIError."""
+    async def delete_messages(self, peer_id: int, cmids: Iterable[int]) -> dict[int, str]:
+        """Удалить сообщения у всех. Возвращает {cmid: причина} для сообщений, которые ВК удалить
+        не дал (например, «admin message» — сообщение админа беседы). Ошибка запроса целиком —
+        исключение VKAPIError."""
         ids = [c for c in cmids if c]
         if not ids:
-            return []
+            return {}
         resp = await self.api.call("messages.delete", peer_id=peer_id, cmids=ids, delete_for_all=1)
-        failed: list[int] = []
+        failed: dict[int, str] = {}
         if isinstance(resp, list):
             for item in resp:
                 if isinstance(item, dict) and (item.get("error") or item.get("response") == 0):
                     cmid = item.get("conversation_message_id") or item.get("cmid")
                     if cmid:
-                        failed.append(int(cmid))
+                        failed[int(cmid)] = str((item.get("error") or {}).get("description", ""))
         elif isinstance(resp, dict):
-            failed = [int(k) for k, v in resp.items() if str(k).isdigit() and not v]
+            failed = {int(k): "" for k, v in resp.items() if str(k).isdigit() and not v}
         if failed:
-            log.info("ВК не удалил сообщения", extra={"data": {"peer_id": peer_id, "cmids": failed,
+            log.info("ВК не удалил сообщения", extra={"data": {"peer_id": peer_id, "cmids": list(failed),
                                                              "response": str(resp)[:300]}})
         return failed
 

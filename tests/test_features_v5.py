@@ -108,6 +108,12 @@ def test_say_network_and_clean(bot):
     run(bot, upd)
     assert sorted(bot.vk.deleted) == list(range(cmid - 5, cmid + 1))
     assert bot.vk.last() == "🧹 Удалено сообщений: 5."
+    # сообщение админа беседы ВК удалить не даёт — отчёт это показывает
+    upd = message("/очистить 3", from_id=INVITER)
+    cmid = upd["object"]["message"]["conversation_message_id"]
+    bot.vk.undeletable.add(cmid - 1)
+    run(bot, upd)
+    assert "Не удалось удалить: 1, из них 1 — сообщения админов беседы" in bot.vk.last()
     run(bot, message("/очистить 5", from_id=MEMBER))
     assert "Недостаточно прав" in bot.vk.last()
 
@@ -182,7 +188,8 @@ def test_panel_unreg_and_reaction(bot):
     run(bot, {"type": "message_reaction_event", "event_id": "react3",
               "object": {"peer_id": PEER, "reacted_id": INVITER, "cmid": 79, "reaction_id": 2}})
     assert 79 not in bot.vk.deleted
-    assert bot.vk.last().startswith("⚠️ Не удалось удалить сообщение: ВКонтакте отказал")
+    assert bot.vk.last() == ("⚠️ Не удалось удалить сообщение: это сообщение админа беседы, "
+                             "такие ВКонтакте разрешает удалять только создателю беседы.")
 
 
 def test_panel_hidden_from_help(bot):

@@ -70,15 +70,22 @@ class Guard:
         return access.is_bot_owner or access.is_vk_admin or access.level >= STAFF_MIN_PRIORITY
 
     async def _delete(self, peer_id: int, cmid: int | None) -> bool:
+        ok, _ = await self._delete_with_reason(peer_id, cmid)
+        return ok
+
+    async def _delete_with_reason(self, peer_id: int, cmid: int | None) -> tuple[bool, str]:
+        """(удалено?, причина отказа ВК)."""
         if not cmid:
-            return False
+            return False, ""
         try:
             failed = await self.bot.vk.delete_messages(peer_id, [cmid])
         except VKAPIError as exc:
             log.info("Не удалось удалить сообщение", extra={"data": {"peer_id": peer_id, "cmid": cmid,
                                                                      "code": exc.code, "error": exc.message}})
-            return False
-        return cmid not in (failed or [])
+            return False, exc.message
+        if cmid in (failed or {}):
+            return False, failed.get(cmid, "") if isinstance(failed, dict) else ""
+        return True, ""
 
     async def _notice(self, peer_id: int, key: tuple, text: str) -> None:
         now = time.monotonic()
@@ -193,13 +200,16 @@ class Guard:
             await self._notice(peer_id, ("react_fail", peer_id, user_id),
                                "⚠️ Не удалось удалить сообщение: у бота нет прав администратора в беседе.")
             return
-        if await self._delete(peer_id, int(cmid)):
+        ok, reason = await self._delete_with_reason(peer_id, int(cmid))
+        if ok:
             await bot.repo.log_action(peer_id, user_id, None, "reaction.delete", {"cmid": cmid}, "ok")
             return
         await bot.repo.log_action(peer_id, user_id, None, "reaction.delete", {"cmid": cmid}, "vk_refused")
-        await self._notice(peer_id, ("react_fail", peer_id, user_id),
-                           "⚠️ Не удалось удалить сообщение: ВКонтакте отказал в удалении "
-                           "(например, сообщение старше суток). Подробности — в логах бота.")
+        if "admin" in reason.lower():
+            why = "это сообщение админа беседы, такие ВКонтакте разрешает удалять только создателю беседы"
+        else:
+            why = "ВКонтакте отказал в удалении (например, сообщение старше суток)"
+        await self._notice(peer_id, ("react_fail", peer_id, user_id), f"⚠️ Не удалось удалить сообщение: {why}.")
 
     # ------------------------------------------------------------------ антирейд
     async def on_join(self, peer_id: int, member_id: int, inviter_id: int) -> bool:
