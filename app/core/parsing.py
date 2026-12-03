@@ -60,6 +60,24 @@ def parse_user_ref(token: str, allow_bare: bool = True) -> int | None:
     return None
 
 
+# Короткое имя ВК, набранное вручную: «@camelot_om» или ссылка «vk.com/camelot_om».
+SCREEN_NAME_RE = re.compile(
+    r"^(?:@|(?:https?://)?(?:m\.)?vk\.(?:com|ru)/)([a-z0-9_.]{2,32})/?$", re.IGNORECASE
+)
+_NOT_PEOPLE = {"all", "online", "everyone", "here"}
+
+
+def screen_name_of(token: str) -> str | None:
+    """«@camelot_om» / «vk.com/camelot_om» -> «camelot_om» (ID-ссылки и @all не считаются)."""
+    m = SCREEN_NAME_RE.match(token)
+    if not m:
+        return None
+    name = m.group(1).lower()
+    if name in _NOT_PEOPLE or ID_RE.match(name) or name.isdigit():
+        return None
+    return name
+
+
 def is_mention_token(token: str) -> bool:
     return bool(MENTION_RE.match(token) or ID_RE.match(token))
 

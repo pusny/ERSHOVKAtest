@@ -333,6 +333,16 @@ class VK:
                     result[int(pid)] = item
         return result
 
+    async def resolve_screen_name(self, screen_name: str) -> int | None:
+        """ID пользователя по короткому имени (camelot_om) или None, если это не пользователь."""
+        try:
+            resp = await self.api.call("utils.resolveScreenName", screen_name=screen_name)
+        except VKAPIError:
+            return None
+        if isinstance(resp, dict) and resp.get("type") == "user" and resp.get("object_id"):
+            return int(resp["object_id"])
+        return None
+
     async def users_info(self, user_ids: list[int]) -> dict[int, tuple[str, str | None]]:
         """ID -> (имя и фамилия, короткое имя/юзернейм)."""
         info: dict[int, tuple[str, str | None]] = {}

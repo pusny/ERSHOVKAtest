@@ -232,6 +232,7 @@ class Router:
 
         cmd = match.command
         ctx.command, ctx.alias, ctx.args, ctx.args_text = cmd, match.alias, match.args, match.args_text
+        await ctx.resolve_screen_names()
 
         if cmd.scope == "chat" and not ctx.is_chat:
             await ctx.reply("Эта команда работает только в беседе.")

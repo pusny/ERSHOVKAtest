@@ -231,3 +231,35 @@ def test_help_mentions_roles_not_levels(bot):
     assert "Выберите роль" in text and "уровень" not in text.lower()
     colors = {b["color"] for row in bot.vk.sent[-1][2]["buttons"] for b in row}
     assert colors == {"positive"}
+
+
+def test_commands_by_reply(bot):
+    invite(bot)
+    admin(bot)
+    run(bot, message("привет", from_id=MEMBER))
+    cases = [
+        ("/роль СА", "получает роль «СА»"), ("/роль -СА", "Роль «СА» снята"), ("/роль 30", "получает роль «ГА»"),
+        ("/мут 10мин флуд", "в муте на 10 мин"), ("/размут", "Мут с [id20|User20] снят"),
+        ("/варн мат", "получает предупреждение"), ("/разварн", "снято"),
+        ("/бан 1д реклама", "забанен(а) на 1 д"), ("/разбан", "разбанен(а)"),
+        ("/ник Тестер", "установлен: Тестер"), ("/разник", "снят"), ("/права", "Роли [id20|User20]"),
+    ]
+    for text, expected in cases:
+        run(bot, message(text, from_id=INVITER, reply_from=MEMBER))
+        assert expected in bot.vk.last(), (text, bot.vk.last())
+
+
+def test_target_by_screen_name(bot):
+    from app.core.parsing import screen_name_of
+
+    assert screen_name_of("@camelot_om") == "camelot_om"
+    assert screen_name_of("https://vk.com/camelot_om") == "camelot_om"
+    assert screen_name_of("@all") is None and screen_name_of("@id5") is None and screen_name_of("сайт") is None
+    invite(bot)
+    admin(bot)
+    run(bot, message("/роль @user20 СА", from_id=INVITER))
+    assert "[id20|User20] получает роль «СА»" in bot.vk.last()
+    run(bot, message("/мут vk.com/user30 10мин", from_id=INVITER))
+    assert "[id30|User30] в муте на 10 мин" in bot.vk.last()
+    run(bot, message("/роль @нетакого СА", from_id=INVITER))
+    assert "получает" not in bot.vk.last()

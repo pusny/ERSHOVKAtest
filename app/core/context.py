@@ -8,7 +8,7 @@ from ..vk import PEER_OFFSET
 from .errors import UserError
 from .i18n import perm_code
 from .main_keyboard import main_keyboard
-from .parsing import MENTION_RE, parse_user_ref
+from .parsing import MENTION_RE, parse_user_ref, screen_name_of
 from .permissions import Access
 
 if TYPE_CHECKING:
@@ -78,6 +78,18 @@ class Ctx:
     def rest(self, start: int = 0) -> str:
         """Оставшиеся аргументы одной строкой."""
         return " ".join(self.args[start:]).strip()
+
+    async def resolve_screen_names(self) -> None:
+        """Заменяет вручную набранное «@camelot_om» / «vk.com/camelot_om» в первом аргументе на «id123»,
+        чтобы такие цели работали так же, как выбранные из подсказки ВК упоминания."""
+        if not self.args:
+            return
+        name = screen_name_of(self.args[0])
+        if name is None:
+            return
+        user_id = await self.bot.vk.resolve_screen_name(name)
+        if user_id:
+            self.args = [f"id{user_id}"] + self.args[1:]
 
     def take_target(self, *, required: bool = True, allow_bare: bool = True) -> int | None:
         """Цель по реплаю, упоминанию или ID. Токен цели удаляется из self.args.

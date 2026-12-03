@@ -97,6 +97,9 @@ class FakeVK:
     async def users_get(self, ids):
         return {i: f"User{i}" for i in ids}
 
+    async def resolve_screen_name(self, name):
+        return int(name[4:]) if name.startswith("user") and name[4:].isdigit() else None
+
     async def users_info(self, ids):
         return {i: (f"User{i}", f"user{i}") for i in ids}
 
