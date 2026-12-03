@@ -136,7 +136,8 @@ def _home(uid: int, bot_owner: bool) -> tuple[str, dict]:
         "",
         "Подробно о команде: /хелп <команда>, например /хелп мут",
     ]
-    buttons = [_btn(role_button(key), uid, "primary", v="lvl", r=key, p=1)
+    # Зелёные: в тёмной теме ВК «основной» цвет белый, а синего нет — выбран зелёный.
+    buttons = [_btn(role_button(key), uid, "positive", v="lvl", r=key, p=1)
                for key in HELP_LEVELS]
     if bot_owner:
         buttons.append(_btn("Владелец бота", uid, "negative", v="cat", c="botowner", p=1))

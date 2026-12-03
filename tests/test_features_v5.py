@@ -217,4 +217,4 @@ def test_help_mentions_roles_not_levels(bot):
     text = bot.vk.last()
     assert "Выберите роль" in text and "уровень" not in text.lower()
     colors = {b["color"] for row in bot.vk.sent[-1][2]["buttons"] for b in row}
-    assert colors == {"primary"}
+    assert colors == {"positive"}
