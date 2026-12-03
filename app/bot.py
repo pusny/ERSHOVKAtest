@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Coroutine
 
 from .config import Config
+from .core.guard import Guard
 from .core.main_keyboard import MAIN_KEYBOARD_VERSION
 from .core.permissions import AccessService
 from .core.registry import Command, Registry
@@ -60,6 +61,7 @@ class Bot:
         self.pager = Pager(self)
         self.confirm = ConfirmManager(self)
         self.admin = AdminWatcher(self)
+        self.guard = Guard(self)
         self.router = Router(self)
         self.scheduler = Scheduler(self)
         self._global_registry: dict[str, Any] = {}

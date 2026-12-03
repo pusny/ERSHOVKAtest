@@ -53,10 +53,10 @@ class UserService:
         ids = {int(u) for u in user_ids}
         await self.ensure(ids)
         users = await self.bot.repo.get_users(ids)
-        nicks = await self.bot.repo.nick_map(peer_id, ids) if peer_id else {}
         result = {}
         for uid in ids:
-            label = nicks.get(uid) or (users[uid]["display_name"] if uid in users else None) or f"id{uid}"
+            # Всегда настоящее имя из ВК, а не ник: «Мут с Никита Романов снят».
+            label = (users[uid]["display_name"] if uid in users else None) or f"id{uid}"
             result[uid] = clean_label(label)
         return result
 

@@ -94,8 +94,8 @@ async def render_nonick(bot: "Bot", peer_id: int, viewer: int, arg: str, offset:
     ids = [m for m in members if m not in with_nicks]
     page = ids[offset : offset + limit] if limit else []
     names = await bot.users.labels(peer_id, page) if page else {}
-    lines = [f"{offset + i}. [id{uid}|{names[uid]}] — ID {uid}" for i, uid in enumerate(page, 1)]
-    return f"Участники без ника ({len(ids)}):", lines, len(ids)
+    lines = [f"{offset + i}. [id{uid}|{names[uid]}]" for i, uid in enumerate(page, 1)]
+    return f"📉Участники без ника ({len(ids)}):", lines, len(ids)
 
 
 async def cmd_nonick(ctx: Ctx) -> None:

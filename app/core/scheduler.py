@@ -34,10 +34,26 @@ class Scheduler:
     async def tick(self) -> None:
         self._ticks += 1
         await self.expire_mutes()
+        await self.expire_bans()
         await self.bot.repo.cleanup_confirmations()
         if self._ticks % 60 == 1:
             await self.bot.repo.cleanup_processed()
         await self.recheck_admins()
+
+    async def expire_bans(self) -> None:
+        """Снимает временные баны, у которых истёк срок."""
+        bot = self.bot
+        for row in await bot.repo.expired_bans():
+            if not await bot.repo.expire_ban(row["id"]):
+                continue
+            peer_id, user_id = row["conversation_id"], row["user_id"]
+            await bot.repo.log_action(peer_id, None, user_id, "ban.expired", {"ban_id": row["id"]}, "ok")
+            try:
+                who = await bot.users.mention(peer_id, user_id)
+                await bot.vk.send(peer_id, f"Срок бана {who} истёк — его/её снова можно пригласить в беседу.",
+                                  dedup_key=f"ban_exp:{row['id']}")
+            except VKAPIError as exc:
+                log.debug("Уведомление о снятии бана не отправлено: %s", exc)
 
     async def expire_mutes(self) -> None:
         bot = self.bot

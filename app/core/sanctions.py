@@ -69,10 +69,15 @@ async def unmute(bot: "Bot", peer_id: int, user_id: int, actor_id: int | None) -
     return bool(rows)
 
 
-async def ban(bot: "Bot", peer_id: int, user_id: int, actor_id: int, reason: str | None) -> tuple[bool, bool]:
-    """Бан: запись в чёрный список + кик. Возвращает (новый_бан, кикнут)."""
+async def ban(
+    bot: "Bot", peer_id: int, user_id: int, actor_id: int, reason: str | None, expires_at: int | None = None,
+) -> tuple[bool, bool]:
+    """Бан: запись в чёрный список + кик. expires_at — до какого времени (None — навсегда).
+
+    Возвращает (новый_бан, кикнут). Повторный бан обновляет срок и причину.
+    """
     await bot.admin.ensure(peer_id)
-    _, created = await bot.repo.add_ban(peer_id, user_id, actor_id, reason)
+    _, created = await bot.repo.add_ban(peer_id, user_id, actor_id, reason, expires_at)
     kicked = False
     try:
         kicked = await kick(bot, peer_id, user_id, actor_id, reason or "бан", record=False)

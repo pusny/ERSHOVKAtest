@@ -46,8 +46,12 @@ def test_strict_access_member_and_denied(bot):
     run(bot, message("/kick 30", from_id=MEMBER))
     assert "Недостаточно прав" in bot.vk.last()
     run(bot, message("/nick Вася", from_id=MEMBER))
+    assert "Недостаточно прав" in bot.vk.last()  # участнику ник недоступен — только ЗГА и выше
+    run(bot, message("/роль 20 зга", from_id=INVITER))
+    run(bot, message("/роль 30 зга", from_id=INVITER))
+    run(bot, message("/nick Вася", from_id=MEMBER))
     assert "Ваш ник установлен: Вася" in bot.vk.last()
-    run(bot, message("/nick вася", from_id=MOD))  # MOD получил member автоматически; ник уникален без учёта регистра
+    run(bot, message("/nick вася", from_id=MOD))  # ник уникален без учёта регистра
     assert "уже занят" in bot.vk.last()
     # strict без авто-роли: пользователь без роли может только /help и /q
     run(bot, message("/settings auto_member_role off", from_id=INVITER))
@@ -217,28 +221,28 @@ def test_help_inline_buttons(bot):
     ga = bot.vk.edits[-1][2]
     assert "ГА — приоритет 30" in ga
     new_part, old_part = ga.split("Также доступно:")
-    assert "🆕 Новое на этом уровне:" in new_part
-    assert "/мут —" in new_part and "/размут —" in new_part and "/разварн —" in new_part
-    assert "/варн —" in old_part and "/хелп —" in old_part  # от ЗГА и участника
-    # уровень ЗГТС: бан новый, кик доступен с ГТС
-    _press(bot, INVITER, kb, "ЗГТС")
+    assert "🆕 Новое у этой роли:" in new_part
+    assert "/муты —" in new_part and "/варны —" in new_part and "/банлист —" in new_part
+    assert "/мут —" in old_part and "/бан —" in old_part and "/хелп —" in old_part  # от ЗГА и пользователя
+    # роль ГТС: кик новый, бан доступен с ЗГА
+    _press(bot, INVITER, kb, "ГТС")
     new_part, old_part = bot.vk.edits[-1][2].split("Также доступно:")
-    assert "/бан —" in new_part and "/кик —" in old_part
+    assert "/кик —" in new_part and "/бан —" in old_part
     # кнопка команды на странице уровня -> подробная справка
     from app.commands.help import _level_view
 
-    _, lvl_kb = bot.loop.run_until_complete(_level_view(bot, PEER, "га", 1, INVITER))
+    _, lvl_kb = bot.loop.run_until_complete(_level_view(bot, PEER, "зга", 1, INVITER))
     assert sum(len(r) for r in lvl_kb["buttons"]) <= 10
     _press(bot, INVITER, lvl_kb, "/мут")
     detail = bot.vk.edits[-1][2]
-    assert "Как писать: /мут" in detail and "Нужное право: мут" in detail and "Доступна с уровня: ГА" in detail
+    assert "Как писать: /мут" in detail and "Нужное право: мут" in detail and "Доступна с роли: ЗГА" in detail
     # чужое нажатие не меняет справку
     n = len(bot.vk.edits)
     _press(bot, MEMBER, kb, "ГА")
     assert len(bot.vk.edits) == n
     # участник тоже видит все уровни, а по недоступной команде — пометку
     run(bot, message("/хелп кик", from_id=MEMBER))
-    assert "Доступна с уровня: ГТС" in bot.vk.last() and "нет доступа" in bot.vk.last()
+    assert "Доступна с роли: ГТС" in bot.vk.last() and "нет доступа" in bot.vk.last()
     run(bot, message("/хелп сетка вход", from_id=INVITER))
     assert "Как писать: /сетка вход" in bot.vk.last()
 
@@ -300,8 +304,8 @@ def test_interface_is_russian(bot):
     # русский ввод ролей и прав
     run(bot, message("/роль 30 гтс", from_id=INVITER))
     assert "получает роль «ГТС»" in bot.vk.last()
-    run(bot, message("/роль право гтс +бан -варн", from_id=INVITER))
-    assert "Добавлены: бан" in bot.vk.last() and "Удалены: варн" in bot.vk.last()
+    run(bot, message("/роль право гтс +рассылка -варн", from_id=INVITER))
+    assert "Добавлены: рассылка" in bot.vk.last() and "Удалены: варн" in bot.vk.last()
     # русские настройки
     run(bot, message("/настройки наказание за варны бан", from_id=INVITER))
     assert "«наказание за варны» = бан" in bot.vk.last()
@@ -310,7 +314,7 @@ def test_interface_is_russian(bot):
     run(bot, message("/настройки", from_id=INVITER))
     assert "порог варнов" in bot.vk.last() and "_" not in bot.vk.last() and "warn_threshold" not in bot.vk.last()
     run(bot, message("/настройки правила Не спамить и не флудить", from_id=INVITER))
-    run(bot, message("/правила", from_id=MEMBER))
+    run(bot, message("/правила", from_id=INVITER))  # /правила — с роли ГА
     assert "Не спамить и не флудить" in bot.vk.last()
     # права из нескольких слов
     run(bot, message("/роль право гтс +выдача ролей +сброс всех ников -кик", from_id=INVITER))
@@ -403,7 +407,7 @@ def test_stats_card(bot):
     grant_admin(bot)  # ВК сообщает, что беседу создал INVITER
     # участника 20 пригласил владелец беседы (10)
     run(bot, message(from_id=INVITER, action={"type": "chat_invite_user", "member_id": MEMBER}))
-    run(bot, message("/ник Менеджер", from_id=MEMBER))
+    run(bot, message("/ник 20 Менеджер", from_id=INVITER))
     run(bot, message("/статс", from_id=MEMBER))
     # сначала «Загружаю…» ответом на команду, затем это сообщение меняется на картинку
     assert bot.vk.sent[-1][1] == "⏳ Загружаю статистику…"
@@ -420,7 +424,7 @@ def test_stats_card(bot):
     assert "Роль: ♨️Пользователь" in text
     assert "Кто пригласил: @user10" in text
     assert "Никнейм: Менеджер" in text
-    assert "Сообщения: 3 (место в топе: #1 из 1)" in text
+    assert "Сообщения: 2 (место в топе: #1 из 2)" in text
     assert "Предупреждения: 0 из 3" in text
     # создатель беседы: «Кто пригласил» не показывается, статус — создатель
     run(bot, message("/статс", from_id=INVITER))
@@ -614,17 +618,16 @@ def test_call_network_and_autojoin(bot):
     assert "можно из её беседы или её владельцу" in bot.vk.last()
 
 
-def test_roles_v3_adds_call_without_reset(bot):
+def test_roles_v4_full_reset(bot):
     invite_bot(bot)
     repo, loop = bot.repo, bot.loop
-    ga = loop.run_until_complete(repo.get_role(PEER, "гтс"))
-    loop.run_until_complete(repo.remove_role_perm(ga["id"], "call.chat"))
-    loop.run_until_complete(repo.remove_role_perm(ga["id"], "moderation.kick"))  # ручная правка пользователя
-    loop.run_until_complete(repo.set_state(f"roles_v:{PEER}", "2"))
+    member = loop.run_until_complete(repo.get_role(PEER, "member"))
+    loop.run_until_complete(repo.add_role_perm(member["id"], "search.use"))  # было у участника раньше
+    loop.run_until_complete(repo.set_state(f"roles_v:{PEER}", "3"))
     bot.access._synced.clear()
     run(bot, message("привет", from_id=MEMBER))
-    perms = loop.run_until_complete(repo.role_perms([ga["id"]]))[ga["id"]]
-    assert "call.chat" in perms and "moderation.kick" not in perms
+    perms = loop.run_until_complete(repo.role_perms([member["id"]]))[member["id"]]
+    assert perms == {"help.view", "stats.self", "top.view", "online.view", "q.self", "project.view"}
 
 
 def test_call_mixed_mode(bot):

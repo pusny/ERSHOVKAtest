@@ -1,4 +1,4 @@
-"""Справка с inline-кнопками: уровни → команды уровня → подробная справка по команде."""
+"""Справка с inline-кнопками: роли → команды роли → подробная справка по команде."""
 from __future__ import annotations
 
 import math
@@ -24,7 +24,7 @@ CATEGORIES = [
 ]
 CATEGORY_TITLES = dict(CATEGORIES)
 PER_PAGE = 6
-# Кнопок новых команд на странице уровня (VK: не больше 10 кнопок в сообщении).
+# Кнопок новых команд на странице роли (VK: не больше 10 кнопок в сообщении).
 LEVEL_BUTTONS = 8
 
 TARGET_HINT = "Цель — ответ на сообщение, упоминание через @ или ID пользователя."
@@ -37,7 +37,6 @@ EXAMPLES: dict[str, list[str]] = {
     "search": ["/поиск вася"],
     "q": ["/выход"],
     "rules": ["/правила"],
-    "report": ["/жалоба спам — ответом на сообщение"],
     "nick": ["/ник Вася", "/ник @имя Петя"],
     "rnick": ["/разник", "/разник @имя"],
     "nlist": ["/ники"],
@@ -67,7 +66,8 @@ EXAMPLES: dict[str, list[str]] = {
     "cmd": ["/команда выкл топ", "/команда право топ мут", "/команда пауза инфо 10", "/команда список"],
     "pin": ["/закреп — ответом на сообщение"],
     "unpin": ["/откреп"],
-    "say": ["/скажи Всем привет!"],
+    "say": ["/скажи Всем привет!", "/скажи сетка ершовка Всем привет!"],
+    "clean": ["/очистить 10"],
     "global": ["/сетка"],
     "+global": ["/+глобал ершовка"],
     "-global": ["/-глобал ершовка"],
@@ -113,7 +113,7 @@ async def _level_commands(bot: "Bot", peer_id: int) -> tuple[dict[str, list[Comm
     info = await _level_info(bot, peer_id)
     effective = {}
     for cmd in bot.registry.commands.values():
-        if _is_bot_owner_cmd(cmd):
+        if _is_bot_owner_cmd(cmd) or cmd.hidden:
             continue
         eff = await bot.effective_command(cmd, conv_id)
         if eff.enabled:
@@ -131,12 +131,12 @@ def _home(uid: int, bot_owner: bool) -> tuple[str, dict]:
     lines = [
         "📖 Справка бота",
         "",
-        "Выберите уровень — покажу, какие команды на нём доступны.",
-        "На каждом уровне видны все доступные команды, включая команды младших уровней.",
+        "Выберите роль — покажу, какие команды ей доступны.",
+        "У каждой роли видны все её команды, включая команды ролей с меньшим приоритетом.",
         "",
         "Подробно о команде: /хелп <команда>, например /хелп мут",
     ]
-    buttons = [_btn(role_button(key), uid, "primary" if key == "owner" else "secondary", v="lvl", r=key, p=1)
+    buttons = [_btn(role_button(key), uid, "primary", v="lvl", r=key, p=1)
                for key in HELP_LEVELS]
     if bot_owner:
         buttons.append(_btn("Владелец бота", uid, "negative", v="cat", c="botowner", p=1))
@@ -164,7 +164,7 @@ def _command_page(
     nav = []
     if page > 1:
         nav.append(_btn("◀ Назад", uid, **{**back, "p": page - 1}))
-    nav.append(_btn("☰ Уровни", uid, "primary", v="home"))
+    nav.append(_btn("☰ Роли", uid, "primary", v="home"))
     if page < pages:
         nav.append(_btn("Вперёд ▶", uid, **{**back, "p": page + 1}))
     rows.append(nav)
@@ -172,7 +172,7 @@ def _command_page(
 
 
 async def _level_view(bot: "Bot", peer_id: int, key: str, page: int, uid: int) -> tuple[str, dict]:
-    """Все команды уровня: сначала новые для этого уровня, затем доступные с младших уровней."""
+    """Все команды роли: сначала новые для неё, затем доступные с младших ролей."""
     by_level, priorities = await _level_commands(bot, peer_id)
     index = HELP_LEVELS.index(key)
     cmds = by_level[key]
@@ -189,7 +189,7 @@ async def _level_view(bot: "Bot", peer_id: int, key: str, page: int, uid: int) -
     if key == "owner":
         lines += ["Все команды беседы без ограничений. Может назначать и снимать любые уровни.", ""]
     if new:
-        lines.append("🆕 Новое на этом уровне:")
+        lines.append("🆕 Новое у этой роли:")
         lines += [fmt(c) for c in new]
         lines.append("")
     if rest:
@@ -203,7 +203,7 @@ async def _level_view(bot: "Bot", peer_id: int, key: str, page: int, uid: int) -
         [_btn(c.primary, uid, v="cmd", n=c.name, b=back, p=1) for c in buttons[i : i + 2]]
         for i in range(0, len(buttons), 2)
     ]
-    rows.append([_btn("☰ Уровни", uid, "primary", v="home")])
+    rows.append([_btn("☰ Роли", uid, "primary", v="home")])
     return "\n".join(lines), inline(rows)
 
 
@@ -228,7 +228,7 @@ def _detail(cmd: Command, permission: str, uid: int, back: dict | None = None, p
     nav = []
     if back:
         nav.append(_btn("◀ Назад", uid, **{**back, "p": page}))
-    nav.append(_btn("☰ Уровни", uid, "primary", v="home"))
+    nav.append(_btn("☰ Роли", uid, "primary", v="home"))
     return "\n".join(lines), inline([nav])
 
 
@@ -249,6 +249,8 @@ def _find(bot: "Bot", words: list[str]) -> Command | None:
 
 
 def _can_see(cmd: Command, access) -> bool:
+    if cmd.hidden:
+        return access.can(cmd.permission)
     return not _is_bot_owner_cmd(cmd) or access.is_bot_owner
 
 
@@ -270,7 +272,7 @@ async def cmd_help(ctx: Ctx) -> None:
         back = {"v": "lvl", "r": level} if level else ({"v": "cat", "c": "botowner"} if _is_bot_owner_cmd(cmd) else None)
         text, keyboard = _detail(cmd, eff.permission, ctx.user_id, back, 1)
         if level:
-            text += f"\n\nДоступна с уровня: {role_button(level)}"
+            text += f"\n\nДоступна с роли: {role_button(level)}"
         if not ctx.access.can(eff.permission):
             text += "\nУ вас пока нет доступа к этой команде."
     else:
@@ -302,7 +304,7 @@ async def on_help_button(bot: "Bot", event: dict, payload: dict) -> None:
         text, keyboard = _detail(cmd, eff.permission, user_id, back, page)
         level = await _min_level(bot, peer_id, cmd)
         if level:
-            text += f"\n\nДоступна с уровня: {role_button(level)}"
+            text += f"\n\nДоступна с роли: {role_button(level)}"
     else:
         text, keyboard = _home(user_id, access.is_bot_owner)
     await bot.vk.answer_event(event_id, user_id, peer_id)
@@ -311,5 +313,5 @@ async def on_help_button(bot: "Bot", event: dict, payload: dict) -> None:
 
 def register(bot: "Bot") -> None:
     command(bot, "help", ("help", "хелп", "помощь", "команды"), "help.view", cmd_help,
-            "справка по командам и уровням", "[команда]", scope="any", cooldown=3)
+            "справка по командам и ролям", "[команда]", scope="any", cooldown=3)
     bot.callbacks["hp"] = lambda event, payload: on_help_button(bot, event, payload)

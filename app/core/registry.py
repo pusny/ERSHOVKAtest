@@ -29,6 +29,7 @@ class Command:
     category: str = "user"  # user | mod | admin | botowner
     needs_bot_admin: bool = False
     extra_perms: tuple[str, ...] = field(default_factory=tuple)
+    hidden: bool = False  # не показывать в /хелп
 
     @property
     def ru_aliases(self) -> list[str]:

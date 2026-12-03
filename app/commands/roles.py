@@ -12,6 +12,7 @@ from ..core.i18n import (
 from ..core.parsing import PERM_RE, ROLE_NAME_RE, clean_label, safe_text
 from ..core.permissions import ALL_KNOWN_NODES, DEFAULT_CUSTOM_PRIORITY, SYSTEM_ROLES, VK_ADMIN_ROLE
 from .common import check_hierarchy, command, log, mention
+from .netutil import access_in, network_report, network_targets, split_network
 
 if TYPE_CHECKING:
     from ..bot import Bot
@@ -28,8 +29,9 @@ RESERVED = SUB_CREATE | SUB_DELETE | SUB_PERM | SUB_PRIORITY | SUB_RESET | set(R
 
 USAGE = (
     "Использование:\n"
-    "/роль <цель> <роль> — выдать роль\n"
+    "/роль <цель> <роль или приоритет> — выдать роль (например /роль @имя 30)\n"
     "/роль <цель> -<роль> — снять роль\n"
+    "/роль <цель> <роль> сетка <название> — выдать во всех беседах сетки\n"
     "/роль создать <имя> [приоритет] [описание] — создать роль\n"
     "/роль удалить <имя> — удалить роль\n"
     "/роль право <роль> +<право> -<право> … — изменить права роли\n"
@@ -49,10 +51,27 @@ def _can_manage_role(ctx: Ctx, role) -> None:
         raise UserError(f"Роль «{role_title(role['name'])}» не ниже вашей — управлять ею нельзя.")
 
 
-async def _role_or_error(ctx: Ctx, name: str):
-    role = await ctx.bot.repo.get_role(ctx.peer_id, role_from_input(name))
+async def _find_role(repo, peer_id: int, token: str):
+    """Роль по названию или по приоритету («30» — роль с приоритетом 30). Возвращает (роль, ошибка)."""
+    token = token.strip()
+    if token.isdigit():
+        found = [r for r in await repo.list_roles(peer_id) if r["priority"] == int(token)]
+        if not found:
+            return None, f"Нет роли с приоритетом {token}. Список: /роли"
+        if len(found) > 1:
+            names = ", ".join(role_button(r["name"]) for r in found)
+            return None, f"Приоритет {token} у нескольких ролей ({names}) — укажите название."
+        return found[0], None
+    role = await repo.get_role(peer_id, role_from_input(token))
     if role is None:
-        raise UserError(f"Роль «{name}» не найдена. Список: /роли")
+        return None, f"Роль «{token}» не найдена. Список: /роли"
+    return role, None
+
+
+async def _role_or_error(ctx: Ctx, name: str):
+    role, error = await _find_role(ctx.bot.repo, ctx.peer_id, name)
+    if role is None:
+        raise UserError(error)
     return role
 
 
@@ -223,12 +242,16 @@ async def _reset(ctx: Ctx) -> None:
 
 async def _grant_or_revoke(ctx: Ctx) -> None:
     target = ctx.take_target()
-    if not ctx.args:
+    args, network_name = split_network(ctx.args)
+    if not args:
         raise UserError(USAGE)
-    # Название может быть из нескольких слов: «/роль @имя спец администратор».
-    token = " ".join(ctx.args).lower()
+    # Название может быть из нескольких слов («спец администратор») или приоритетом («30»).
+    token = " ".join(args).lower()
     revoke = token.startswith("-") or token.endswith("-")
     name = token.strip("-").strip()
+    if network_name:
+        await _grant_or_revoke_network(ctx, target, name, revoke, network_name)
+        return
     role = await _role_or_error(ctx, name)
     _can_manage_role(ctx, role)
     await check_hierarchy(ctx, target)
@@ -246,6 +269,48 @@ async def _grant_or_revoke(ctx: Ctx) -> None:
             raise UserError(f"У {who} уже есть роль «{title}».")
         await log(ctx, target, {"role": role["name"], "op": "grant"}, command="role.grant")
         await ctx.reply(f"{who} получает роль «{title}».")
+
+
+async def _grant_or_revoke_network(ctx: Ctx, target: int, name: str, revoke: bool, network_name: str) -> None:
+    """Глобальная роль: выдать/снять во всех беседах сетки, где у автора хватает прав."""
+    bot = ctx.bot
+    network, peers = await network_targets(ctx, network_name)
+    if target in bot.config.bot_owner_ids or target <= 0:
+        raise UserError("Этому пользователю роль так не выдать.")
+    await bot.users.ensure([target])
+    done, skipped, title = 0, [], name
+    for peer in peers:
+        conv = await bot.repo.get_conversation(peer)
+        label = (conv["title"] if conv and conv["title"] else str(peer))[:30]
+        access = await access_in(bot, peer, ctx.user_id)
+        if not access.can("roles.manage"):
+            skipped.append(f"{label}: нет права выдавать роли")
+            continue
+        role, error = await _find_role(bot.repo, peer, name)
+        if role is None:
+            skipped.append(f"{label}: {error.split('. ')[0]}")
+            continue
+        title = role_title(role["name"])
+        if not access.is_bot_owner:
+            if role["priority"] >= access.level:
+                skipped.append(f"{label}: роль не ниже вашей")
+                continue
+            if target != ctx.user_id and await bot.access.level_of(peer, target) >= access.level:
+                skipped.append(f"{label}: у пользователя роль не ниже вашей")
+                continue
+        if revoke:
+            changed = await bot.repo.revoke_role(peer, target, role["id"])
+        else:
+            changed = await bot.repo.grant_role(peer, target, role["id"], ctx.user_id)
+        done += 1
+        if not changed:
+            skipped.append(f"{label}: {'роли и так нет' if revoke else 'роль уже есть'}")
+            done -= 1
+        await bot.repo.log_action(peer, ctx.user_id, target, "role.network",
+                                  {"role": role["name"], "revoke": revoke, "network": network["name"]}, "ok")
+    who = await mention(ctx, target)
+    action = f"Роль «{title}» {'снята с' if revoke else 'выдана'} {who}"
+    await ctx.reply(network_report(action, network["name"], done, len(peers), skipped))
 
 
 async def cmd_roles(ctx: Ctx) -> None:

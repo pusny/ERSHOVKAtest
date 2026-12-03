@@ -9,7 +9,9 @@ from ..core.errors import UserError
 from ..core.i18n import perm_code, perm_from_input
 from ..core.parsing import PERM_RE, safe_text
 from ..core.settings import SPECS, display, parse_bool, resolve_key
+from ..vk import VKAPIError
 from .common import command, log
+from .netutil import NETWORK_WORDS, access_in, network_report, network_targets
 
 if TYPE_CHECKING:
     from ..bot import Bot
@@ -269,11 +271,68 @@ async def cmd_unpin(ctx: Ctx) -> None:
 
 
 async def cmd_say(ctx: Ctx) -> None:
+    """/скажи <текст> — в этой беседе; /скажи сетка <название> <текст> — во всех беседах сетки."""
+    bot = ctx.bot
+    if len(ctx.args) >= 2 and ctx.args[0].lower() in NETWORK_WORDS:
+        text = _text_after(ctx.args_text, 2)
+        if not text:
+            raise UserError("Использование: /скажи сетка <название> <текст>")
+        network, peers = await network_targets(ctx, ctx.args[1])
+        done, skipped = 0, []
+        for peer in peers:
+            access = await access_in(bot, peer, ctx.user_id)
+            if not access.can("say.use"):
+                skipped.append(f"{peer}: нет прав")
+                continue
+            try:
+                await bot.vk.send(peer, safe_text(text), dedup_key=f"say:{ctx.peer_id}:{ctx.cmid}:{peer}")
+                done += 1
+            except VKAPIError as exc:
+                skipped.append(f"{peer}: ошибка ВК {exc.code}")
+        await log(ctx, None, {"text": text[:200], "network": network["name"]})
+        if ctx.peer_id not in peers or len(peers) > 1:
+            await ctx.reply(network_report("Сообщение от имени бота", network["name"], done, len(peers), skipped))
+        return
     text = ctx.args_text.strip()
     if not text:
-        raise UserError("Использование: /скажи <текст>")
+        raise UserError("Использование: /скажи <текст> или /скажи сетка <название> <текст>")
     await log(ctx, None, {"text": text[:200]})
     await ctx.reply(safe_text(text))
+
+
+CLEAN_MAX = 200
+
+
+async def cmd_clean(ctx: Ctx) -> None:
+    """/очистить N — удалить N последних сообщений беседы (и саму команду)."""
+    bot = ctx.bot
+    if len(ctx.args) != 1 or not ctx.args[0].isdigit() or not 1 <= int(ctx.args[0]) <= CLEAN_MAX:
+        raise UserError(f"Использование: /очистить <число от 1 до {CLEAN_MAX}>")
+    count = int(ctx.args[0])
+    cmid = ctx.cmid
+    if not cmid:
+        raise UserError("Не удалось определить сообщение команды.")
+    # Сообщения в беседе нумеруются подряд: удаляем команду и count сообщений перед ней.
+    cmids = [c for c in range(cmid, cmid - count - 1, -1) if c > 0]
+    deleted, failed = 0, 0
+    for i in range(0, len(cmids), 100):
+        batch = cmids[i : i + 100]
+        try:
+            await bot.vk.delete_messages(ctx.peer_id, batch)
+            deleted += len(batch)
+        except VKAPIError:
+            # Пачка не удалилась целиком (например, есть сообщения старше суток) — пробуем по одному.
+            for c in batch:
+                try:
+                    await bot.vk.delete_messages(ctx.peer_id, [c])
+                    deleted += 1
+                except VKAPIError:
+                    failed += 1
+    await log(ctx, None, {"requested": count, "deleted": deleted, "failed": failed})
+    text = f"🧹 Удалено сообщений: {max(0, deleted - 1)}."
+    if failed:
+        text += f" Не удалось удалить: {failed} (ВК не даёт удалять сообщения старше суток)."
+    await bot.vk.send(ctx.peer_id, text, dedup_key=f"clean:{ctx.peer_id}:{cmid}")
 
 
 def register(bot: "Bot") -> None:
@@ -287,5 +346,7 @@ def register(bot: "Bot") -> None:
             needs_bot_admin=True, **adm)
     command(bot, "unpin", ("unpin", "откреп", "анпин"), "pin.use", cmd_unpin, "открепить сообщение",
             needs_bot_admin=True, **adm)
-    command(bot, "say", ("say", "скажи"), "say.use", cmd_say, "сообщение от имени бота", "<текст>",
-            cooldown=5, **adm)
+    command(bot, "say", ("say", "скажи"), "say.use", cmd_say, "сообщение от имени бота",
+            "[сетка <название>] <текст>", cooldown=5, **adm)
+    command(bot, "clean", ("clean", "очистить", "чистка"), "chat.clean", cmd_clean,
+            "удалить последние сообщения беседы", "<число>", needs_bot_admin=True, cooldown=10, category="mod")

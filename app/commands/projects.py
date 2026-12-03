@@ -16,8 +16,20 @@ MAX_BUTTONS = 10  # VK: не больше 10 кнопок в сообщении
 PROJECTS_PROMPT = "Проекты:\nНажмите на проект, чтобы увидеть ссылку."
 
 
+# Цвета кнопок ВК: основной (синий в светлой теме, белый в тёмной), обычный серый, зелёный, красный.
+COLOR_WORDS = {
+    "синий": "primary", "голубой": "primary", "основной": "primary", "белый": "primary",
+    "серый": "secondary", "обычный": "secondary",
+    "зелёный": "positive", "зеленый": "positive",
+    "красный": "negative",
+}
+COLOR_TITLES = {"primary": "основной (синий/белый)", "secondary": "серый", "positive": "зелёный", "negative": "красный"}
+
+
 def _projects_keyboard(projects) -> dict:
-    buttons = [callback(p["key"], {"t": "pj", "k": p["key"]}, "primary") for p in projects[:MAX_BUTTONS]]
+    buttons = [
+        callback(p["key"], {"t": "pj", "k": p["key"]}, p["color"] or "primary") for p in projects[:MAX_BUTTONS]
+    ]
     return inline([buttons[i : i + 2] for i in range(0, len(buttons), 2)])
 
 
@@ -50,6 +62,20 @@ async def cmd_project(ctx: Ctx) -> None:
             await ctx.reply("Ссылки проектов ещё не добавлены. Добавить: /проект <название> <ссылка>")
             return
         await ctx.reply(PROJECTS_PROMPT, keyboard=_projects_keyboard(projects))
+        return
+
+    # «/проект Форум цвет зелёный» — цвет кнопки проекта.
+    if len(args) >= 3 and args[-2].lower() == "цвет":
+        ctx.require("project.manage")
+        color = COLOR_WORDS.get(args[-1].lower())
+        if color is None:
+            raise UserError("Цвет: синий, зелёный, красный или серый. "
+                            "В тёмной теме ВК «синий» (основной) показывается белым.")
+        key = " ".join(args[:-2]).strip()
+        if not await bot.repo.set_project_color(ctx.peer_id, key, color):
+            raise UserError(f"Проект «{key}» не найден.")
+        await log(ctx, None, {"key": key, "color": color, "op": "color"})
+        await ctx.reply(f"Цвет кнопки «{key}»: {COLOR_TITLES[color]}.")
         return
 
     # Последнее слово — ссылка или «-» (удалить); всё, что перед ним, — название (можно из нескольких слов).

@@ -230,6 +230,8 @@ async def _call_mentions(bot: "Bot", peer_id: int, exclude: int) -> list[str]:
     if conv and conv["bot_is_admin"]:
         await bot.admin.check(peer_id, notify=False)  # свежий список участников из ВК
     members = [u for u in await bot.repo.members_in_chat(peer_id) if u > 0 and u != exclude]
+    # Анрег: не упоминаем тех, кого зовущему упоминать нельзя.
+    members = [u for u in members if await bot.guard.can_mention(peer_id, exclude, u)]
     if not members:
         return []
     limit = await bot.settings.get(peer_id, "call_mention_limit")

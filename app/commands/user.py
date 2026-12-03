@@ -1,4 +1,4 @@
-"""Пользовательские команды: help, stats, top, online, search, q, rules, report."""
+"""Пользовательские команды: stats, top, online, search, q, rules, keyboard."""
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +21,7 @@ from .common import command, dt, log, mention
 if TYPE_CHECKING:
     from ..bot import Bot
 
-log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 TOP_TYPES = {
     "messages": ("messages", "по сообщениям"), "сообщения": ("messages", "по сообщениям"),
@@ -152,11 +152,11 @@ async def cmd_stats(ctx: Ctx) -> None:
         except VKAPIError as exc:
             if exc.code in NO_PHOTO_SCOPE_CODES:
                 _remember_no_photo_scope()
-                log.warning(PHOTO_SCOPE_HINT, extra={"data": {"code": exc.code, "method": exc.method}})
+                logger.warning(PHOTO_SCOPE_HINT, extra={"data": {"code": exc.code, "method": exc.method}})
             else:
-                log.warning("Не удалось отправить карточку статистики, отправляю текст: %s", exc)
+                logger.warning("Не удалось отправить карточку статистики, отправляю текст: %s", exc)
         except Exception:  # noqa: BLE001
-            log.warning("Не удалось отправить карточку статистики, отправляю текст", exc_info=True)
+            logger.warning("Не удалось отправить карточку статистики, отправляю текст", exc_info=True)
 
     role = data["role"]
     lines = [
@@ -225,8 +225,8 @@ async def render_search(bot: "Bot", peer_id: int, viewer: int, arg: str, offset:
         users = await bot.repo.get_users([r["user_id"] for r in rows])
         names = {uid: (u["display_name"] or "") for uid, u in users.items()}
     lines = [
-        f"{offset + i}. [id{r['user_id']}|{r['nick'] or names.get(r['user_id']) or r['user_id']}] — ID {r['user_id']}"
-        + (f", ник: {r['nick']}" if r["nick"] else "")
+        f"{offset + i}. [id{r['user_id']}|{clean_label(names.get(r['user_id']) or '') or 'id' + str(r['user_id'])}]"
+        + (f" — ник: {r['nick']}" if r["nick"] else "")
         for i, r in enumerate(rows, 1)
     ]
     return f"Результаты поиска «{arg}»:", lines, total
@@ -257,32 +257,6 @@ async def cmd_rules(ctx: Ctx) -> None:
     await ctx.reply("Правила беседы:\n\n" + safe_text(rules))
 
 
-async def cmd_report(ctx: Ctx) -> None:
-    bot = ctx.bot
-    reply = ctx.reply_message
-    if not reply or not reply.get("from_id"):
-        raise UserError("Ответьте командой /жалоба на сообщение, на которое хотите пожаловаться.")
-    target = int(reply["from_id"])
-    reason = safe_text(ctx.args_text, 300) if ctx.args_text else "без причины"
-    staff = {r["user_id"] for r in await bot.repo.role_holders(ctx.peer_id, 50)}
-    staff |= set(await bot.repo.vk_admins(ctx.peer_id))
-    conv = await bot.repo.get_conversation(ctx.peer_id)
-    if conv and conv["bot_owner_user_id"]:
-        staff.add(conv["bot_owner_user_id"])
-    staff.discard(ctx.user_id)
-    staff = {s for s in staff if s > 0}
-    names = await bot.users.mentions(ctx.peer_id, list(staff)[:10])
-    text = (
-        f"⚠ Жалоба от {await mention(ctx, ctx.user_id)} на {await mention(ctx, target)}.\n"
-        f"Причина: {reason}\n"
-        f"Сообщение: {safe_text(reply.get('text') or '(без текста)', 300)}"
-    )
-    if names:
-        text += "\n\nВнимание: " + ", ".join(names.values())
-    await ctx.reply(text, mentions=True)
-    await log(ctx, target, {"reason": reason, "cmid": reply.get("conversation_message_id")})
-
-
 async def cmd_keyboard(ctx: Ctx) -> None:
     await ctx.reply("Кнопки команд включены — они внизу чата.", keyboard=main_keyboard())
     await ctx.bot.mark_main_keyboard(ctx.peer_id)
@@ -302,6 +276,4 @@ def register(bot: "Bot") -> None:
     command(bot, "keyboard", ("keyboard", "кнопки", "клавиатура"), "help.view", cmd_keyboard,
             "показать кнопки команд внизу чата", cooldown=10)
     command(bot, "rules", ("rules", "правила"), "rules.view", cmd_rules, "правила беседы", cooldown=5)
-    command(bot, "report", ("report", "жалоба", "репорт"), "report.use", cmd_report,
-            "пожаловаться на сообщение (ответом)", "[причина]", cooldown=60)
     bot.pager.register("search", "search.use", render_search)

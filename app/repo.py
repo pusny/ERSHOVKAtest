@@ -551,19 +551,37 @@ class Repo:
     # ======================================================================= баны / кики
     async def active_ban(self, peer_id: int, user_id: int) -> Row | None:
         return await self.db.fetchone(
-            "SELECT * FROM bans WHERE conversation_id=? AND user_id=? AND active=1 LIMIT 1", (peer_id, user_id)
+            """SELECT * FROM bans WHERE conversation_id=? AND user_id=? AND active=1
+               AND (expires_at IS NULL OR expires_at>?) LIMIT 1""",
+            (peer_id, user_id, now()),
         )
 
-    async def add_ban(self, peer_id: int, user_id: int, moderator_id: int, reason: str | None) -> tuple[int, bool]:
+    async def add_ban(
+        self, peer_id: int, user_id: int, moderator_id: int, reason: str | None, expires_at: int | None = None,
+    ) -> tuple[int, bool]:
         async with self.db.tx():
             row = await self.active_ban(peer_id, user_id)
             if row:
+                await self.db.execute(
+                    "UPDATE bans SET expires_at=?, moderator_id=?, reason=COALESCE(?, reason) WHERE id=?",
+                    (expires_at, moderator_id, reason, row["id"]),
+                )
                 return int(row["id"]), False
             cur = await self.db.execute(
-                "INSERT INTO bans(conversation_id, user_id, moderator_id, reason, created_at) VALUES (?,?,?,?,?)",
-                (peer_id, user_id, moderator_id, reason, now()),
+                """INSERT INTO bans(conversation_id, user_id, moderator_id, reason, created_at, expires_at)
+                   VALUES (?,?,?,?,?,?)""",
+                (peer_id, user_id, moderator_id, reason, now(), expires_at),
             )
             return int(cur.lastrowid), True
+
+    async def expired_bans(self) -> list[Row]:
+        return await self.db.fetchall(
+            "SELECT * FROM bans WHERE active=1 AND expires_at IS NOT NULL AND expires_at<=?", (now(),)
+        )
+
+    async def expire_ban(self, ban_id: int) -> bool:
+        cur = await self.db.execute("UPDATE bans SET active=0, removed_at=? WHERE id=? AND active=1", (now(), ban_id))
+        return cur.rowcount > 0
 
     async def deactivate_ban(self, peer_id: int, user_id: int, by: int | None) -> bool:
         cur = await self.db.execute(
@@ -573,12 +591,11 @@ class Repo:
         return cur.rowcount > 0
 
     async def list_bans(self, peer_id: int, offset: int, limit: int) -> tuple[list[Row], int]:
-        total = await self.db.fetchval(
-            "SELECT COUNT(*) FROM bans WHERE conversation_id=? AND active=1", (peer_id,), 0
-        )
+        cond = "conversation_id=? AND active=1 AND (expires_at IS NULL OR expires_at>?)"
+        total = await self.db.fetchval(f"SELECT COUNT(*) FROM bans WHERE {cond}", (peer_id, now()), 0)
         rows = await self.db.fetchall(
-            "SELECT * FROM bans WHERE conversation_id=? AND active=1 ORDER BY created_at DESC LIMIT ? OFFSET ?",
-            (peer_id, limit, offset),
+            f"SELECT * FROM bans WHERE {cond} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            (peer_id, now(), limit, offset),
         )
         return rows, total
 
@@ -632,6 +649,15 @@ class Repo:
         await self.db.execute(
             "INSERT INTO projects(conversation_id, key, url, updated_by, updated_at) VALUES (?,?,?,?,?)",
             (peer_id, key, url, by, now()),
+        )
+        return True
+
+    async def set_project_color(self, peer_id: int, key: str, color: str) -> bool:
+        existing = await self.get_project(peer_id, key)
+        if existing is None:
+            return False
+        await self.db.execute(
+            "UPDATE projects SET color=? WHERE conversation_id=? AND key=?", (color, peer_id, existing["key"])
         )
         return True
 

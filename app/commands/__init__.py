@@ -8,7 +8,7 @@ if TYPE_CHECKING:
 
 
 def register_all(bot: "Bot") -> None:
-    from . import admin, botowner, help, moderation, networks, nicks, projects, roles, user
+    from . import admin, botowner, help, moderation, networks, nicks, panel, projects, roles, user
 
-    for module in (help, user, nicks, projects, moderation, roles, admin, networks, botowner):
+    for module in (help, user, nicks, projects, moderation, roles, admin, networks, panel, botowner):
         module.register(bot)

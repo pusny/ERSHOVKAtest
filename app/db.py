@@ -243,6 +243,8 @@ EXTRA_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "users": [("screen_name", "TEXT")],
     "conversation_users": [("invited_by", "INTEGER"), ("joined_via", "TEXT")],
     "command_overrides": [("alias", "TEXT")],
+    "projects": [("color", "TEXT")],
+    "bans": [("expires_at", "INTEGER")],
 }
 
 _in_tx: contextvars.ContextVar[bool] = contextvars.ContextVar("_in_tx", default=False)

@@ -48,6 +48,8 @@ class Router:
             await self.on_message(obj.get("message") or {})
         elif kind == "message_event":
             await self.on_callback(obj)
+        elif kind == "message_reaction_event":
+            await self.bot.guard.on_reaction(obj)
 
     # ------------------------------------------------------------------ сообщения
     async def on_message(self, msg: dict) -> None:
@@ -95,6 +97,10 @@ class Router:
                     await bot.vk.delete_messages(peer_id, [cmid])
                 except VKAPIError as exc:
                     log.debug("Не удалось удалить сообщение замученного: %s", exc)
+            return
+
+        # Защита: анрег, запрет ссылок, антиспам.
+        if await bot.guard.check_message(peer_id, from_id, msg):
             return
 
         if await bot.settings.get(peer_id, "auto_member_role") and not await bot.repo.has_any_role(peer_id, from_id):
@@ -158,6 +164,8 @@ class Router:
                 await bot.repo.ensure_member(peer_id, member_id, True)
             if await bot.repo.active_ban(peer_id, member_id) and member_id not in bot.config.bot_owner_ids:
                 await self._enforce_ban(peer_id, member_id, None)
+                return
+            if await bot.guard.on_join(peer_id, member_id, from_id):
                 return
             welcome = await bot.settings.get(peer_id, "welcome")
             if welcome:

@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from ..vk.keyboards import reply_keyboard, text_button
 
-MAIN_KEYBOARD_VERSION = "2"
+MAIN_KEYBOARD_VERSION = "3"
 
-# Ряды кнопок: (текст, цвет). Цвета: primary (синий/белый), secondary, positive, negative.
+# Ряды кнопок: (текст, цвет). Цвета ВК: primary — основной (синий в светлой теме, белый в тёмной),
+# secondary — обычный серый, positive — зелёный, negative — красный.
 MAIN_BUTTONS: list[list[tuple[str, str]]] = [
-    [("/админы", "secondary"), ("/статс", "secondary"), ("/хелп", "primary")],
+    [("/админы", "primary"), ("/статс", "primary"), ("/хелп", "primary")],
 ]
 
 
