@@ -265,6 +265,9 @@ class VK:
                         failed.append(int(cmid))
         elif isinstance(resp, dict):
             failed = [int(k) for k, v in resp.items() if str(k).isdigit() and not v]
+        if failed:
+            log.info("ВК не удалил сообщения", extra={"data": {"peer_id": peer_id, "cmids": failed,
+                                                             "response": str(resp)[:300]}})
         return failed
 
     async def pin(self, peer_id: int, cmid: int) -> None:

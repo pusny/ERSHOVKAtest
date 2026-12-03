@@ -334,7 +334,7 @@ async def cmd_clean(ctx: Ctx) -> None:
     await log(ctx, None, {"requested": count, "deleted": deleted, "failed": failed})
     text = f"🧹 Удалено сообщений: {max(0, deleted - 1)}."
     if failed:
-        text += f" Не удалось удалить: {failed} (ВК не даёт удалять сообщения админов беседы и старше суток)."
+        text += f" Не удалось удалить: {failed} (ВК не даёт удалять сообщения старше суток)."
     await bot.vk.send(ctx.peer_id, text, dedup_key=f"clean:{ctx.peer_id}:{cmid}")
 
 

@@ -75,7 +75,8 @@ class Guard:
         try:
             failed = await self.bot.vk.delete_messages(peer_id, [cmid])
         except VKAPIError as exc:
-            log.debug("Не удалось удалить сообщение: %s", exc)
+            log.info("Не удалось удалить сообщение", extra={"data": {"peer_id": peer_id, "cmid": cmid,
+                                                                     "code": exc.code, "error": exc.message}})
             return False
         return cmid not in (failed or [])
 
@@ -179,7 +180,8 @@ class Guard:
         user_id = int(obj.get("reacted_id") or obj.get("user_id") or 0)
         cmid = obj.get("cmid") or obj.get("conversation_message_id")
         reaction = obj.get("reaction_id")
-        log.info("Реакция на сообщение", extra={"data": {"peer_id": peer_id, "user_id": user_id, "reaction_id": reaction}})
+        log.info("Реакция на сообщение", extra={"data": {"peer_id": peer_id, "user_id": user_id, "cmid": cmid,
+                                                         "reaction_id": reaction, "event": str(obj)[:300]}})
         if not peer_id or user_id <= 0 or not cmid or reaction not in FIRE_REACTION_IDS:
             return
         if await bot.repo.get_state(react_key(user_id)) != "1":
@@ -196,8 +198,8 @@ class Guard:
             return
         await bot.repo.log_action(peer_id, user_id, None, "reaction.delete", {"cmid": cmid}, "vk_refused")
         await self._notice(peer_id, ("react_fail", peer_id, user_id),
-                           "⚠️ Не удалось удалить сообщение: ВКонтакте не даёт удалять сообщения админов беседы "
-                           "(и сообщения старше суток).")
+                           "⚠️ Не удалось удалить сообщение: ВКонтакте отказал в удалении "
+                           "(например, сообщение старше суток). Подробности — в логах бота.")
 
     # ------------------------------------------------------------------ антирейд
     async def on_join(self, peer_id: int, member_id: int, inviter_id: int) -> bool:

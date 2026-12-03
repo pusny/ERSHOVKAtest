@@ -182,7 +182,7 @@ def test_panel_unreg_and_reaction(bot):
     run(bot, {"type": "message_reaction_event", "event_id": "react3",
               "object": {"peer_id": PEER, "reacted_id": INVITER, "cmid": 79, "reaction_id": 2}})
     assert 79 not in bot.vk.deleted
-    assert bot.vk.last().startswith("⚠️ Не удалось удалить сообщение: ВКонтакте не даёт")
+    assert bot.vk.last().startswith("⚠️ Не удалось удалить сообщение: ВКонтакте отказал")
 
 
 def test_panel_hidden_from_help(bot):
