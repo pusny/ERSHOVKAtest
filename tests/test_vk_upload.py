@@ -60,3 +60,66 @@ def test_get_members_reads_all_pages():
     data = asyncio.run(vk.get_members(2_000_000_001))
     assert len(data["items"]) == 450 and data["count"] == 450
     assert [c["offset"] for c in api.calls] == [0, 200, 400]
+
+
+class _Resp:
+    def __init__(self, data, status=200):
+        self.data, self.status, self.headers = data, status, {"Content-Type": "image/jpeg"}
+        outer = self
+
+        class _Content:
+            async def iter_chunked(self, n):
+                for i in range(0, len(outer.data), n):
+                    yield outer.data[i:i + n]
+
+        self.content = _Content()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _Session:
+    def __init__(self, files):
+        self.files = files
+        self.requested = []
+
+    def get(self, url, timeout=None):
+        self.requested.append(url)
+        return _Resp(self.files[url])
+
+
+class _PhotoAPI:
+    def __init__(self, user, files):
+        self.user = user
+        self.session = _Session(files)
+
+    async def call(self, method, **params):
+        return [self.user]
+
+
+def _jpeg():
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 40), (200, 100, 50)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def test_user_photo_falls_back_to_next_size():
+    big = "https://sun9-1.userapi.com/big.jpg"
+    small = "https://sun9-1.userapi.com/small.jpg"
+    api = _PhotoAPI({"photo_400_orig": big, "photo_200": small}, {big: b"<html>oops</html>", small: _jpeg()})
+    vk = VK(api=api, group_id=1)  # type: ignore[arg-type]
+    data = asyncio.run(vk.user_photo(5))
+    assert data == _jpeg() and api.session.requested == [big, small]
+
+
+def test_user_photo_without_photo():
+    api = _PhotoAPI({"photo_400_orig": "https://vk.com/images/camera_400.png"}, {})
+    vk = VK(api=api, group_id=1)  # type: ignore[arg-type]
+    assert asyncio.run(vk.user_photo(5)) is None

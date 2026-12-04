@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import math
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -167,7 +168,8 @@ def _avatar(img: Image.Image, data: bytes | None, cx: int, cy: int, r: int, init
             side = min(face.size)
             left, top = (face.width - side) // 2, (face.height - side) // 2
             face = face.crop((left, top, left + side, top + side))
-        except Exception:  # битая картинка — рисуем инициалы
+        except Exception as exc:  # битая картинка — рисуем инициалы
+            logging.getLogger(__name__).warning("Аватарка не открылась: %s (начало %r)", exc, data[:12])
             face = None
     if face is None:
         face = Image.new("RGB", (512, 512), ICON_BG)

@@ -63,6 +63,22 @@ def stable_random_id(key: str) -> int:
     return value or 1
 
 
+def _is_image(data: bytes) -> bool:
+    """Открывается ли файл как картинка (Pillow; если его нет — проверяем сигнатуру)."""
+    try:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as img:
+            img.load()
+        return True
+    except ImportError:
+        return data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n" or data[8:12] == b"WEBP"
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def chat_id_of(peer_id: int) -> int:
     return peer_id - PEER_OFFSET
 
@@ -182,38 +198,56 @@ class VK:
         return f"photo{photo['owner_id']}_{photo['id']}{key}"
 
     async def user_photo(self, user_id: int, max_bytes: int = 3 * 1024 * 1024) -> bytes | None:
-        """Аватарка пользователя (по возможности крупная) или None."""
+        """Аватарка пользователя или None. Пробует размеры по очереди (400 → 200 → 100) и берёт
+        первый файл, который действительно открывается как картинка."""
+        fields = ("photo_400_orig", "photo_200", "photo_100")
         try:
-            resp = await self.api.call("users.get", user_ids=user_id, fields="photo_400_orig,photo_200")
+            resp = await self.api.call("users.get", user_ids=user_id, fields=",".join(fields))
         except VKAPIError as exc:
-            log.info("Аватарка: users.get не удался: %s", exc)
+            log.warning("Аватарка: users.get не удался: %s", exc)
             return None
         user = (resp or [{}])[0] if resp else {}
-        url = user.get("photo_400_orig") or user.get("photo_200")
-        if not url or "camera_" in url or "deactivated_" in url:
+        urls = [user.get(f) for f in fields if user.get(f)]
+        if not urls:
+            log.warning("Аватарка: ВК не вернул ссылок на фото", extra={"data": {"user_id": user_id}})
             return None
+        problems: list[str] = []
+        for url in urls:
+            if "camera_" in url or "deactivated_" in url:
+                return None  # у пользователя нет фото — рисуем инициалы
+            data, problem = await self._download_image(url, max_bytes)
+            if data is not None:
+                return data
+            problems.append(problem)
+        log.warning("Аватарка: не удалось получить ни один размер",
+                    extra={"data": {"user_id": user_id, "problems": problems}})
+        return None
+
+    async def _download_image(self, url: str, max_bytes: int) -> tuple[bytes | None, str]:
         parsed = urlparse(url)
         host = parsed.hostname or ""
         if parsed.scheme != "https" or not host.endswith(_VK_MEDIA_HOSTS):
-            log.info("Аватарка: неожиданный адрес %s", host)
-            return None
+            return None, f"неожиданный адрес {host}"
         try:
             async with self.api.session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
                 if r.status != 200:
-                    log.info("Аватарка: ответ %s", r.status)
-                    return None
-                # Читаем файл целиком (read(n) может вернуть только первую часть).
+                    return None, f"{host}: HTTP {r.status}"
+                content_type = r.headers.get("Content-Type", "")
                 chunks: list[bytes] = []
                 size = 0
                 async for chunk in r.content.iter_chunked(64 * 1024):
                     size += len(chunk)
                     if size > max_bytes:
-                        return None
+                        return None, f"{host}: файл больше {max_bytes} байт"
                     chunks.append(chunk)
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            log.info("Аватарка: ошибка загрузки %s", type(exc).__name__)
-            return None
-        return b"".join(chunks) or None
+            return None, f"{host}: {type(exc).__name__}"
+        data = b"".join(chunks)
+        if not data:
+            return None, f"{host}: пустой ответ"
+        if not _is_image(data):
+            return None, f"{host}: не картинка ({content_type}, начало {data[:12]!r})"
+        return data, ""
 
     async def edit(
         self, peer_id: int, cmid: int, text: str, keyboard: dict | None = None,
