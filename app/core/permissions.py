@@ -35,15 +35,15 @@ ADMIN_PERMS = MODERATOR_PERMS + [
 # Уровни администрации проекта (от младшего к старшему). Каждый следующий
 # получает всё, что есть у предыдущего, плюс новые права.
 # ЗГА — по списку владельца проекта: /роли, /админы, /ник, /разник, /ники, /безника, /поиск,
-# /мут, /размут, /бан, /разбан, /варн, /разварн, /сетка список, /очистить.
+# /мут, /размут, /бан, /разбан, /варн, /разварн, /сетка список. /очистить — с ГА.
 ZGA_PERMS = MEMBER_PERMS + [
     "roles.view", "staff.view", "nick.self", "nick.reset.self", "nick.list", "nick.nonick", "search.use",
     "moderation.mute", "moderation.unmute", "moderation.ban", "moderation.unban",
-    "moderation.warn", "moderation.unwarn", "global.list", "chat.clean",
+    "moderation.warn", "moderation.unwarn", "global.list",
 ]
 GA_PERMS = ZGA_PERMS + [
     "stats.other", "rights.view", "rights.other", "rules.view", "global.info",
-    "moderation.mutlist", "moderation.warnlist", "moderation.banlist",
+    "moderation.mutlist", "moderation.warnlist", "moderation.banlist", "chat.clean",
 ]
 GTS_PERMS = GA_PERMS + ["moderation.kick", "nick.other", "nick.reset.other", "pin.use", "call.chat"]
 ZGTS_PERMS = GTS_PERMS + ["say.use"]
@@ -59,8 +59,8 @@ SYSTEM_ROLES: dict[str, tuple[int, str, list[str]]] = {
     "замспецадмин": (60, "ЗСА (зам спец администратора): выдача ролей, проекты", ZSA_PERMS),
     "згтс": (50, "ЗГТС: сообщения от имени бота", ZGTS_PERMS),
     "гтс": (40, "ГТС: кики, ники участникам, закреп, зов", GTS_PERMS),
-    "га": (30, "ГА: списки нарушений, статистика и роли других", GA_PERMS),
-    "зга": (20, "ЗГА: муты, баны, варны, ники, поиск, очистка", ZGA_PERMS),
+    "га": (30, "ГА: списки нарушений, статистика и роли других, очистка", GA_PERMS),
+    "зга": (20, "ЗГА: муты, баны, варны, ники, поиск", ZGA_PERMS),
     "member": (10, "Пользователь: безопасные пользовательские команды", MEMBER_PERMS),
 }
 
@@ -69,7 +69,7 @@ RETIRED_ROLES = ("admin", "moderator")
 # Какую роль получают админы беседы ВК (если включено «админы вк»).
 VK_ADMIN_ROLE = "спецадмин"
 # При смене версии системные роли в беседах приводятся к значениям выше (приоритет, описание, права).
-ROLES_VERSION = "4"
+ROLES_VERSION = "5"
 # Версии, при переходе на которые права системных ролей сбрасываются к значениям по умолчанию
 # (когда права убирались, а не только добавлялись).
 FULL_RESET_VERSIONS = {"4"}
@@ -77,6 +77,10 @@ FULL_RESET_VERSIONS = {"4"}
 # к системным ролям, у которых есть по умолчанию, — без сброса ручных правок прав.
 ROLE_ADDITIONS: dict[str, list[str]] = {
     "3": ["call.chat"],
+}
+# Права, убранные у ролей в версиях: при обновлении снимаются только они, остальное не трогается.
+ROLE_REMOVALS: dict[str, dict[str, list[str]]] = {
+    "5": {"зга": ["chat.clean"]},
 }
 
 # Порядок уровней в справке (/хелп), от младшего к старшему.
@@ -141,6 +145,11 @@ class AccessService:
                         role = await repo.get_role(peer_id, name)
                         if role is not None:
                             await repo.add_role_perm(role["id"], node)
+                for name, nodes in ROLE_REMOVALS.get(str(version), {}).items():
+                    role = await repo.get_role(peer_id, name)
+                    if role is not None:
+                        for node in nodes:
+                            await repo.remove_role_perm(role["id"], node)
             await repo.set_state(key, ROLES_VERSION)
             return
         for name, (priority, description, perms) in SYSTEM_ROLES.items():

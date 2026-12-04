@@ -218,7 +218,12 @@ def test_help_list_by_roles(bot):
     positions = [text.index(t) for t in order]
     assert positions == sorted(positions)
     assert "ЗГА:" not in text
-    assert "/очистить" not in text and "/списокправ" not in text and "/панель" not in text
+    assert "/панель" not in text
+    # /очистить — с ГА, /списокправ — с Руководителя
+    ga_part = text.split("Главный администратор:")[1].split("Главный технический специалист:")[0]
+    assert "\n/очистить " in ga_part
+    head_part = text.split("Руководитель:")[1]
+    assert "\n/списокправ" in head_part and text.count("/списокправ") == 1
     # команда показана один раз — в разделе самой младшей роли
     assert text.count("\n/мут ") == 1
     zga_part = text.split("Заместитель главного администратора:")[1].split("Главный администратор:")[0]
@@ -228,7 +233,7 @@ def test_help_list_by_roles(bot):
     run(bot, message("/хелп", from_id=MEMBER))
     text = bot.vk.last()
     assert "Главный администратор:" in text and "Главный технический специалист:" not in text
-    assert "Руководитель:" not in text and "\n/кик " not in text
+    assert "Руководитель:" not in text and "\n/кик " not in text and "/списокправ" not in text
     # пользователь — только свои команды
     run(bot, message("/хелп", from_id=MOD))
     text = bot.vk.last()
@@ -236,8 +241,8 @@ def test_help_list_by_roles(bot):
     # подробная справка по команде — с полным названием роли
     run(bot, message("/хелп мут", from_id=INVITER))
     assert "Как писать: /мут" in bot.vk.last() and "Доступна с роли: Заместитель главного администратора" in bot.vk.last()
-    run(bot, message("/хелп очистить", from_id=INVITER))  # скрыта из списка, но подробная справка есть
-    assert "Как писать: /очистить" in bot.vk.last()
+    run(bot, message("/хелп очистить", from_id=INVITER))
+    assert "Как писать: /очистить" in bot.vk.last() and "Доступна с роли: Главный администратор" in bot.vk.last()
 
 def test_levels_roles(bot):
     invite_bot(bot)
@@ -620,6 +625,32 @@ def test_roles_v4_full_reset(bot):
     run(bot, message("привет", from_id=MEMBER))
     perms = loop.run_until_complete(repo.role_perms([member["id"]]))[member["id"]]
     assert perms == {"help.view", "stats.self", "top.view", "online.view", "q.self", "project.view"}
+
+
+def test_roles_v5_zga_loses_clean(bot):
+    invite_bot(bot)
+    repo, loop = bot.repo, bot.loop
+    zga = loop.run_until_complete(repo.get_role(PEER, "зга"))
+    ga = loop.run_until_complete(repo.get_role(PEER, "га"))
+    # беседа на версии 4: у ЗГА была очистка и ручная правка (кик)
+    loop.run_until_complete(repo.add_role_perm(zga["id"], "chat.clean"))
+    loop.run_until_complete(repo.add_role_perm(zga["id"], "moderation.kick"))
+    loop.run_until_complete(repo.set_state(f"roles_v:{PEER}", "4"))
+    bot.access._synced.clear()
+    run(bot, message("привет", from_id=MEMBER))
+    perms = loop.run_until_complete(repo.role_perms([zga["id"], ga["id"]]))
+    assert "chat.clean" not in perms[zga["id"]] and "moderation.kick" in perms[zga["id"]]
+    assert "chat.clean" in perms[ga["id"]]
+    grant_admin(bot)
+    # ЗГА не может /очистить и /списокправ, ГА может /очистить
+    run(bot, message("/роль 20 зга", from_id=INVITER))
+    run(bot, message("/очистить 3", from_id=MEMBER))
+    assert "Недостаточно прав" in bot.vk.last()
+    run(bot, message("/списокправ", from_id=MEMBER))
+    assert "Недостаточно прав" in bot.vk.last()
+    run(bot, message("/роль 20 га", from_id=INVITER))
+    run(bot, message("/очистить 3", from_id=MEMBER))
+    assert "Удалено сообщений" in bot.vk.last()
 
 
 def test_call_mixed_mode(bot):

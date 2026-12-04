@@ -764,7 +764,7 @@ class Repo:
                     """INSERT INTO command_registry(command, aliases_json, permission_node, enabled, cooldown_seconds, scope, description)
                        VALUES (?,?,?,?,?,?,?)
                        ON CONFLICT(command) DO UPDATE SET aliases_json=excluded.aliases_json,
-                           scope=excluded.scope, description=excluded.description""",
+                           permission_node=excluded.permission_node, scope=excluded.scope, description=excluded.description""",
                     (e["command"], json.dumps(e["aliases"], ensure_ascii=False), e["permission"], 1,
                      e["cooldown"], e["scope"], e["description"]),
                 )
