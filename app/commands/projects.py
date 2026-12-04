@@ -59,7 +59,8 @@ async def cmd_project(ctx: Ctx) -> None:
     if not args:
         projects = await bot.repo.list_projects(ctx.peer_id)
         if not projects:
-            await ctx.reply("Ссылки проектов ещё не добавлены. Добавить: /проект <название> <ссылка>")
+            hint = " Добавить: /проект <название> <ссылка>" if ctx.can("project.manage") else ""
+            await ctx.reply("Ссылки проектов ещё не добавлены." + hint)
             return
         await ctx.reply(PROJECTS_PROMPT, keyboard=_projects_keyboard(projects))
         return
@@ -109,6 +110,6 @@ async def cmd_project(ctx: Ctx) -> None:
 
 def register(bot: "Bot") -> None:
     command(bot, "project", ("project", "проект", "проекты"), "project.view", cmd_project,
-            "ссылки проектов; изменить: <название> <ссылка>, удалить: <название> -", "[название] [ссылка или -]",
+            "ссылки проектов", "[название]",
             extra_perms=("project.manage",))
     bot.callbacks["pj"] = lambda event, payload: on_project_button(bot, event, payload)

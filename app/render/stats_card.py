@@ -66,6 +66,12 @@ def _mix(a, b, t: float) -> tuple[int, int, int]:
 
 
 def _background() -> Image.Image:
+    """Фон рисуется один раз и дальше копируется (это самая медленная часть)."""
+    return _background_cached().copy()
+
+
+@lru_cache(maxsize=1)
+def _background_cached() -> Image.Image:
     """Радиальный градиент как на форуме + мягкие пятна света."""
     small = Image.new("RGB", (64, 32))
     px = small.load()
@@ -83,25 +89,44 @@ def _background() -> Image.Image:
     return img
 
 
+def _glow(img: Image.Image, box, blur: int, draw) -> None:
+    """Размытая подсветка только в области box (+запас), а не по всей картинке — в разы быстрее.
+
+    draw(d, ox, oy) рисует фигуру на слое; ox, oy — сдвиг координат слоя относительно картинки.
+    """
+    pad = blur * 3 + 8
+    x0, y0 = max(0, int(box[0]) - pad), max(0, int(box[1]) - pad)
+    x1, y1 = min(img.width, int(box[2]) + pad), min(img.height, int(box[3]) + pad)
+    if x1 <= x0 or y1 <= y0:
+        return
+    layer = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+    draw(ImageDraw.Draw(layer), x0, y0)
+    img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)), dest=(x0, y0))
+
+
+def _shift(box, ox: int, oy: int):
+    return (box[0] - ox, box[1] - oy, box[2] - ox, box[3] - oy)
+
+
 def _glow_box(img: Image.Image, box, radius: int, color, strength: int = 60, blur: int = 10) -> None:
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(layer).rounded_rectangle(box, radius=radius, outline=color + (strength,), width=8)
-    img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)))
+    _glow(img, box, blur, lambda d, ox, oy: d.rounded_rectangle(
+        _shift(box, ox, oy), radius=radius, outline=color + (strength,), width=8))
 
 
 def _panel(img: Image.Image, box, radius: int = 18, fill=PANEL, border=PANEL_BORDER, border_alpha: int = 110,
            glow: int = 45) -> None:
     _glow_box(img, box, radius, border, strength=glow)
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(layer).rounded_rectangle(box, radius=radius, fill=fill + (242,), outline=border + (border_alpha,),
-                                            width=2)
-    img.alpha_composite(layer)
+    x0, y0, x1, y1 = (int(v) for v in box)
+    layer = Image.new("RGBA", (x1 - x0 + 1, y1 - y0 + 1), (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle((0, 0, x1 - x0, y1 - y0), radius=radius, fill=fill + (242,),
+                                            outline=border + (border_alpha,), width=2)
+    img.alpha_composite(layer, dest=(x0, y0))
 
 
 def _glow_text(img: Image.Image, xy, text: str, font, fill, glow_color, anchor: str = "la", blur: int = 8) -> None:
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(layer).text(xy, text, font=font, fill=glow_color + (200,), anchor=anchor)
-    img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)))
+    box = ImageDraw.Draw(img).textbbox(xy, text, font=font, anchor=anchor)
+    _glow(img, box, blur, lambda d, ox, oy: d.text(
+        (xy[0] - ox, xy[1] - oy), text, font=font, fill=glow_color + (200,), anchor=anchor))
     ImageDraw.Draw(img).text(xy, text, font=font, fill=fill, anchor=anchor)
 
 
@@ -187,9 +212,8 @@ def _avatar(img: Image.Image, data: bytes | None, cx: int, cy: int, r: int, init
 
 def _ring(img: Image.Image, cx: int, cy: int, r: int) -> None:
     """Полное неоновое кольцо вокруг аватарки (градиент #1976d2 → #00c8ff) со свечением."""
-    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse((cx - r - 6, cy - r - 6, cx + r + 6, cy + r + 6), outline=NEON + (150,), width=14)
-    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(14)))
+    ring = (cx - r - 6, cy - r - 6, cx + r + 6, cy + r + 6)
+    _glow(img, ring, 14, lambda d, ox, oy: d.ellipse(_shift(ring, ox, oy), outline=NEON + (150,), width=14))
     d = ImageDraw.Draw(img)
     steps = 90
     for i in range(steps):
@@ -205,9 +229,8 @@ def _role_badge(img: Image.Image, cx: int, cy: int, text: str) -> None:
     w = max(220, int(d.textlength(role, font=font)) + 64)
     h = 50
     box = (cx - w // 2, cy - h // 2, cx + w // 2, cy + h // 2)
-    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(glow).rounded_rectangle(box, radius=12, fill=TILE_BORDER + (120,))
-    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(12)))
+    _glow(img, box, 12, lambda d2, ox, oy: d2.rounded_rectangle(
+        _shift(box, ox, oy), radius=12, fill=TILE_BORDER + (120,)))
     grad = Image.new("RGB", (w, h))
     gd = ImageDraw.Draw(grad)
     for x in range(w):  # как кнопка на форуме: #1976d2 → #42a5f5

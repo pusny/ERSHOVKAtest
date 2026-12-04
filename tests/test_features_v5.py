@@ -263,3 +263,15 @@ def test_target_by_screen_name(bot):
     assert "[id30|User30] в муте на 10 мин" in bot.vk.last()
     run(bot, message("/роль @нетакого СА", from_id=INVITER))
     assert "получает" not in bot.vk.last()
+
+
+def test_project_help_hides_management_from_users(bot):
+    invite(bot)
+    admin(bot)
+    run(bot, message("привет", from_id=MEMBER))
+    run(bot, message("/хелп проект", from_id=MEMBER))
+    assert "Управление" not in bot.vk.last() and "удалить" not in bot.vk.last()
+    run(bot, message("/проект Форум https://x.ru", from_id=MEMBER))
+    assert "Недостаточно прав" in bot.vk.last()
+    run(bot, message("/хелп проект", from_id=INVITER))
+    assert "Управление:" in bot.vk.last() and "— удалить" in bot.vk.last()

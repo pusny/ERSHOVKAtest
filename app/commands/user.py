@@ -263,7 +263,7 @@ async def cmd_keyboard(ctx: Ctx) -> None:
 
 
 def register(bot: "Bot") -> None:
-    command(bot, "stats", ("stats", "инфо", "статс", "стата", "статистика"), "stats.self", cmd_stats,
+    command(bot, "stats", ("stats", "статс", "стата", "статистика"), "stats.self", cmd_stats,
             "статистика своя или участника", "[цель]", cooldown=3, extra_perms=("stats.other",))
     command(bot, "top", ("top", "топ"), "top.view", cmd_top,
             "топ беседы", "[сообщения/варны/муты/кики/баны]", cooldown=5)

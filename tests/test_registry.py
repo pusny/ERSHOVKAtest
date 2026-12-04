@@ -5,7 +5,7 @@ from app.config import Config  # noqa: F401  (импорт проверяет з
 # Все 42 команды из ТЗ: алиас -> имя команды в реестре.
 SPEC_ALIASES = {
     "help": "help", "хелп": "help",
-    "stats": "stats", "инфо": "stats", "стата": "stats",
+    "stats": "stats", "статс": "stats", "стата": "stats",
     "top": "top", "топ": "top",
     "online": "online", "онлайн": "online",
     "search": "search", "поиск": "search",
@@ -58,7 +58,8 @@ def test_bot_suffix_and_longest_match(bot):
     m = bot.registry.match("/kick@club100 [id5|Вася Пупкин] спам")
     assert m.command.name == "kick" and m.args == ["[id5|Вася Пупкин]", "спам"]
     assert bot.registry.match("/инфо админы").command.name == "staff"
-    assert bot.registry.match("/инфо [id2|x]").command.name == "stats"
+    assert bot.registry.match("/статс [id2|x]").command.name == "stats"
+    assert bot.registry.match("/инфо") is None  # /инфо убрана — есть /статс
     assert bot.registry.match("/беседы синхрон все").command.name == "conversations.sync_all"
     assert bot.registry.match("/unknowncmd") is None
 

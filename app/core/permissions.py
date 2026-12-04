@@ -15,7 +15,7 @@ PUBLIC_NODES = {"help.view", "q.self"}
 # В личных сообщениях бота.
 DM_NODES = {"help.view", "rights.view", "global.list"}
 
-# Пользователь: только /хелп, /инфо (/статс), /топ, /онлайн, /выход, /проект — по решению владельца проекта.
+# Пользователь: только /хелп, /статс, /топ, /онлайн, /выход, /проект — по решению владельца проекта.
 MEMBER_PERMS = [
     "help.view", "stats.self", "top.view", "online.view", "q.self", "project.view",
 ]

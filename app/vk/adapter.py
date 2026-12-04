@@ -198,9 +198,9 @@ class VK:
         return f"photo{photo['owner_id']}_{photo['id']}{key}"
 
     async def user_photo(self, user_id: int, max_bytes: int = 3 * 1024 * 1024) -> bytes | None:
-        """Аватарка пользователя или None. Пробует размеры по очереди (400 → 200 → 100) и берёт
+        """Аватарка пользователя или None. Пробует размеры по очереди (200 → 400 → 100) и берёт
         первый файл, который действительно открывается как картинка."""
-        fields = ("photo_400_orig", "photo_200", "photo_100")
+        fields = ("photo_200", "photo_400_orig", "photo_100")
         try:
             resp = await self.api.call("users.get", user_ids=user_id, fields=",".join(fields))
         except VKAPIError as exc:

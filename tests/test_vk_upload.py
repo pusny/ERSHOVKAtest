@@ -113,10 +113,10 @@ def _jpeg():
 def test_user_photo_falls_back_to_next_size():
     big = "https://sun9-1.userapi.com/big.jpg"
     small = "https://sun9-1.userapi.com/small.jpg"
-    api = _PhotoAPI({"photo_400_orig": big, "photo_200": small}, {big: b"<html>oops</html>", small: _jpeg()})
+    api = _PhotoAPI({"photo_200": small, "photo_400_orig": big}, {small: b"<html>oops</html>", big: _jpeg()})
     vk = VK(api=api, group_id=1)  # type: ignore[arg-type]
     data = asyncio.run(vk.user_photo(5))
-    assert data == _jpeg() and api.session.requested == [big, small]
+    assert data == _jpeg() and api.session.requested == [small, big]
 
 
 def test_user_photo_without_photo():

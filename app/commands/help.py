@@ -31,7 +31,7 @@ TARGET_HINT = "Цель — ответ на сообщение, упоминан
 
 EXAMPLES: dict[str, list[str]] = {
     "help": ["/хелп", "/хелп мут"],
-    "stats": ["/инфо", "/инфо @имя", "/инфо — ответом на сообщение"],
+    "stats": ["/статс", "/статс @имя", "/статс — ответом на сообщение"],
     "top": ["/топ", "/топ варны"],
     "online": ["/онлайн"],
     "search": ["/поиск вася"],
@@ -42,7 +42,7 @@ EXAMPLES: dict[str, list[str]] = {
     "nlist": ["/ники"],
     "-niki": ["/оффники"],
     "nonick": ["/безника"],
-    "project": ["/проект", "/проект Наш форум https://forum.ershovka.online", "/проект Наш форум -"],
+    "project": ["/проект", "/проект Форум"],
     "kick": ["/кик @имя спам", "/кик — ответом на сообщение"],
     "mute": ["/мут @имя 1ч флуд", "/мут 30мин — ответом на сообщение"],
     "unmute": ["/размут @имя"],
@@ -213,6 +213,23 @@ def _section(groups: dict[str, list[Command]], cat: str, page: int, uid: int) ->
     return _command_page(header, groups.get(cat, []), page, uid, {"v": "cat", "c": cat})
 
 
+# Подсказки, которые видят только те, у кого есть дополнительное право (например, менять проекты).
+MANAGE_HINTS: dict[str, tuple[str, list[str]]] = {
+    "project": ("project.manage", [
+        "/проект Форум https://forum.ershovka.online — добавить или изменить ссылку",
+        "/проект Форум - — удалить",
+        "/проект Форум цвет зелёный — цвет кнопки",
+    ]),
+}
+
+
+def _manage_hint(cmd: Command, access) -> str:
+    hint = MANAGE_HINTS.get(cmd.name)
+    if hint is None or not access.can(hint[0]):
+        return ""
+    return "\n\nУправление:\n" + "\n".join(hint[1])
+
+
 def _detail(cmd: Command, permission: str, uid: int, back: dict | None = None, page: int = 1) -> tuple[str, dict]:
     lines = [f"📖 {cmd.primary} — {cmd.description}", ""]
     lines.append("Как писать: " + cmd.primary + (f" {cmd.usage}" if cmd.usage else ""))
@@ -272,6 +289,7 @@ async def cmd_help(ctx: Ctx) -> None:
         level = await _min_level(bot, ctx.peer_id, cmd)
         back = {"v": "lvl", "r": level} if level else ({"v": "cat", "c": "botowner"} if _is_bot_owner_cmd(cmd) else None)
         text, keyboard = _detail(cmd, eff.permission, ctx.user_id, back, 1)
+        text += _manage_hint(cmd, ctx.access)
         if level:
             text += f"\n\nДоступна с роли: {role_button(level)}"
         if not ctx.access.can(eff.permission):
@@ -303,6 +321,7 @@ async def on_help_button(bot: "Bot", event: dict, payload: dict) -> None:
         eff = await bot.effective_command(cmd, conv_id)
         back = payload.get("b") if isinstance(payload.get("b"), dict) else None
         text, keyboard = _detail(cmd, eff.permission, user_id, back, page)
+        text += _manage_hint(cmd, access)
         level = await _min_level(bot, peer_id, cmd)
         if level:
             text += f"\n\nДоступна с роли: {role_button(level)}"
