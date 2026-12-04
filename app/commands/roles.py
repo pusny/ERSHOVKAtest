@@ -420,7 +420,7 @@ def register(bot: "Bot") -> None:
     command(bot, "roles", ("roles", "роли"), "roles.view", cmd_roles, "роли беседы; права роли — /роли <роль>",
             "[роль]", cooldown=3)
     command(bot, "perms", ("perms", "списокправ", "праваролей"), "roles.view", cmd_perms,
-            "все права с описанием", cooldown=3)
+            "все права с описанием", cooldown=3, hidden=True)
     command(bot, "rights", ("rights", "права"), "rights.view", cmd_rights,
             "роли пользователя во всех беседах", "[цель]", scope="any", cooldown=3, extra_perms=("rights.other",))
     command(bot, "staff", ("staff", "админы", "инфо админы", "стафф"), "staff.view", cmd_staff,

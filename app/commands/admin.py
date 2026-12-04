@@ -360,4 +360,5 @@ def register(bot: "Bot") -> None:
     command(bot, "say", ("say", "скажи"), "say.use", cmd_say, "сообщение от имени бота",
             "[сетка <название>] <текст>", cooldown=5, **adm)
     command(bot, "clean", ("clean", "очистить", "чистка"), "chat.clean", cmd_clean,
-            "удалить последние сообщения беседы", "<число>", needs_bot_admin=True, cooldown=10, category="mod")
+            "удалить последние сообщения беседы", "<число>", needs_bot_admin=True, cooldown=10, category="mod",
+            hidden=True)

@@ -58,7 +58,7 @@ def test_strict_access_member_and_denied(bot):
     run(bot, message("/stats", from_id=40))
     assert "Недостаточно прав" in bot.vk.last()
     run(bot, message("/help", from_id=40))
-    assert "Справка бота" in bot.vk.last()
+    assert "Команды, доступные вам" in bot.vk.last()
 
 
 def test_roles_hierarchy_and_warn_sanction(bot):
@@ -134,7 +134,7 @@ def test_global_owner_and_networks_and_settings(bot):
     _press(bot, INVITER, bot.vk.sent[-1][2], "site")
     assert "• site — https://example.com" in bot.vk.edits[-1][2]
     run(bot, message("/help", from_id=MEMBER))  # без роли (strict) help всё равно доступен
-    assert "Справка бота" in bot.vk.last()
+    assert "Команды, доступные вам" in bot.vk.last()
 
 
 def test_works_without_global_owners(bot):
@@ -206,46 +206,38 @@ def test_role_create_with_priority(bot):
     assert "не только цифры" in bot.vk.last()
 
 
-def test_help_inline_buttons(bot):
+def test_help_list_by_roles(bot):
     invite_bot(bot)
     grant_admin(bot)
+    # владелец видит все роли от Пользователя до Владельца, без кнопок
     run(bot, message("/хелп", from_id=INVITER))
-    kb = bot.vk.sent[-1][2]
-    labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
-    assert labels == [
-        "Пользователь", "ЗГА", "ГА", "ГТС", "ЗГТС", "ЗСА", "СА", "Руководитель", "Владелец",
-    ]
-    assert len(labels) <= 10 and len(kb["buttons"]) <= 6
-    # уровень ГА: новые команды сверху, ниже — всё доступное с младших уровней
-    _press(bot, INVITER, kb, "ГА")
-    ga = bot.vk.edits[-1][2]
-    assert "ГА — приоритет 30" in ga
-    new_part, old_part = ga.split("Также доступно:")
-    assert "🆕 Новое у этой роли:" in new_part
-    assert "/муты —" in new_part and "/варны —" in new_part and "/банлист —" in new_part
-    assert "/мут —" in old_part and "/бан —" in old_part and "/хелп —" in old_part  # от ЗГА и пользователя
-    # роль ГТС: кик новый, бан доступен с ЗГА
-    _press(bot, INVITER, kb, "ГТС")
-    new_part, old_part = bot.vk.edits[-1][2].split("Также доступно:")
-    assert "/кик —" in new_part and "/бан —" in old_part
-    # кнопка команды на странице уровня -> подробная справка
-    from app.commands.help import _level_view
-
-    _, lvl_kb = bot.loop.run_until_complete(_level_view(bot, PEER, "зга", 1, INVITER))
-    assert sum(len(r) for r in lvl_kb["buttons"]) <= 10
-    _press(bot, INVITER, lvl_kb, "/мут")
-    detail = bot.vk.edits[-1][2]
-    assert "Как писать: /мут" in detail and "Нужное право: мут" in detail and "Доступна с роли: ЗГА" in detail
-    # чужое нажатие не меняет справку
-    n = len(bot.vk.edits)
-    _press(bot, MEMBER, kb, "ГА")
-    assert len(bot.vk.edits) == n
-    # участник тоже видит все уровни, а по недоступной команде — пометку
-    run(bot, message("/хелп кик", from_id=MEMBER))
-    assert "Доступна с роли: ГТС" in bot.vk.last() and "нет доступа" in bot.vk.last()
-    run(bot, message("/хелп сетка вход", from_id=INVITER))
-    assert "Как писать: /сетка вход" in bot.vk.last()
-
+    text, kb = bot.vk.sent[-1][1], bot.vk.sent[-1][2]
+    assert kb is None or kb.get("inline") is False  # только нижняя клавиатура, кнопок справки нет
+    order = ["Пользователь:", "Заместитель главного администратора:", "Главный администратор:",
+             "Главный технический специалист:", "Руководитель:"]
+    positions = [text.index(t) for t in order]
+    assert positions == sorted(positions)
+    assert "ЗГА:" not in text
+    assert "/очистить" not in text and "/списокправ" not in text and "/панель" not in text
+    # команда показана один раз — в разделе самой младшей роли
+    assert text.count("\n/мут ") == 1
+    zga_part = text.split("Заместитель главного администратора:")[1].split("Главный администратор:")[0]
+    assert "/мут" in zga_part and "/бан" in zga_part
+    # участник с ролью ГА видит разделы только до своей роли
+    run(bot, message("/роль 20 га", from_id=INVITER))
+    run(bot, message("/хелп", from_id=MEMBER))
+    text = bot.vk.last()
+    assert "Главный администратор:" in text and "Главный технический специалист:" not in text
+    assert "Руководитель:" not in text and "\n/кик " not in text
+    # пользователь — только свои команды
+    run(bot, message("/хелп", from_id=MOD))
+    text = bot.vk.last()
+    assert "Пользователь:" in text and "Заместитель главного администратора:" not in text
+    # подробная справка по команде — с полным названием роли
+    run(bot, message("/хелп мут", from_id=INVITER))
+    assert "Как писать: /мут" in bot.vk.last() and "Доступна с роли: Заместитель главного администратора" in bot.vk.last()
+    run(bot, message("/хелп очистить", from_id=INVITER))  # скрыта из списка, но подробная справка есть
+    assert "Как писать: /очистить" in bot.vk.last()
 
 def test_levels_roles(bot):
     invite_bot(bot)
@@ -459,7 +451,7 @@ def test_command_aliases(bot):
     run(bot, message("/cmd help справка", from_id=INVITER))
     assert "можно вызвать как /справка" in bot.vk.last()
     run(bot, message("/справка", from_id=INVITER))
-    assert "Справка бота" in bot.vk.last()
+    assert "Команды, доступные вам" in bot.vk.last()
     run(bot, message("/cmd help помощь", from_id=INVITER))  # пример из описания: заменяет прежнюю
     assert "(вместо /справка)" in bot.vk.last()
     run(bot, message("/справка", from_id=INVITER))

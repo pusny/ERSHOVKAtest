@@ -228,10 +228,8 @@ def test_help_mentions_roles_not_levels(bot):
     invite(bot)
     run(bot, message("/хелп", from_id=INVITER))
     text = bot.vk.last()
-    assert "Выберите роль" in text and "уровень" not in text.lower()
-    colors = {b["color"] for row in bot.vk.sent[-1][2]["buttons"] for b in row}
-    assert colors == {"positive"}
-
+    assert text.startswith("📖 Команды, доступные вам") and "уровень" not in text.lower()
+    assert "Владелец:" in text or "Руководитель:" in text
 
 def test_commands_by_reply(bot):
     invite(bot)
