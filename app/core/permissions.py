@@ -32,47 +32,63 @@ ADMIN_PERMS = MODERATOR_PERMS + [
     "cmd.manage", "pin.use", "say.use",
 ]
 
-# Уровни администрации проекта (от младшего к старшему). Каждый следующий
-# получает всё, что есть у предыдущего, плюс новые права.
-# ЗГА — по списку владельца проекта: /роли, /админы, /ник, /разник, /ники, /безника, /поиск,
-# /мут, /размут, /бан, /разбан, /варн, /разварн, /сетка список. /очистить — с ГА.
-ZGA_PERMS = MEMBER_PERMS + [
-    "roles.view", "staff.view", "nick.self", "nick.reset.self", "nick.list", "nick.nonick", "search.use",
-    "moderation.mute", "moderation.unmute", "moderation.ban", "moderation.unban",
-    "moderation.warn", "moderation.unwarn", "global.list",
-]
-GA_PERMS = ZGA_PERMS + [
-    "stats.other", "rights.view", "rights.other", "rules.view", "global.info",
-    "moderation.mutlist", "moderation.warnlist", "moderation.banlist", "chat.clean",
-]
-GTS_PERMS = GA_PERMS + ["moderation.kick", "nick.other", "nick.reset.other", "pin.use", "call.chat"]
-ZGTS_PERMS = GTS_PERMS + ["say.use"]
-ZSA_PERMS = ZGTS_PERMS + ["roles.manage", "project.manage", "settings.view"]
+# Роли проекта — как на форуме ershovka.online. Каждая следующая получает всё, что есть
+# у предыдущей, плюс новые права (Лидер фракции и Тестировщик — не администрация).
+LEADER_PERMS = MEMBER_PERMS + ["staff.view", "rules.view", "nick.self", "nick.reset.self"]
+TESTER_PERMS = LEADER_PERMS + ["search.use"]
+HELPER_PERMS = TESTER_PERMS + ["roles.view", "nick.list", "nick.nonick"]
+JUNIOR_ADMIN_PERMS = HELPER_PERMS + ["moderation.warn", "moderation.unwarn"]
+ADMIN_PERMS_V6 = JUNIOR_ADMIN_PERMS + ["moderation.mute", "moderation.unmute"]
+SENIOR_ADMIN_PERMS = ADMIN_PERMS_V6 + ["moderation.ban", "moderation.unban"]
+CURATOR_PERMS = SENIOR_ADMIN_PERMS + ["global.list", "moderation.mutlist", "moderation.warnlist"]
+ZGA_PERMS = CURATOR_PERMS + ["moderation.banlist", "stats.other"]
+OZGA_PERMS = ZGA_PERMS + ["rights.view", "rights.other", "global.info"]
+GA_PERMS = OZGA_PERMS + ["chat.clean"]
+ZGS_PERMS = GA_PERMS + ["moderation.kick", "pin.use"]
+GS_PERMS = ZGS_PERMS + ["nick.other", "nick.reset.other", "call.chat"]
+TS_PERMS = GS_PERMS + ["say.use", "settings.view"]
+GTS_PERMS = TS_PERMS + ["project.manage"]
+ZSA_PERMS = GTS_PERMS + ["roles.manage"]
 SA_PERMS = ZSA_PERMS + ["settings.edit", "nick.reset.all", "mailing.use", "global.join", "global.leave"]
-HEAD_PERMS = SA_PERMS + ["roles.edit", "cmd.manage", "global.create", "global.delete", "panel.use"]
+DEPUTY_HEAD_PERMS = SA_PERMS + ["roles.edit", "global.create"]
+HEAD_PERMS = DEPUTY_HEAD_PERMS + ["cmd.manage", "global.delete", "panel.use"]
 
 # Системные роли: имя -> (приоритет, описание, права). Порядок — от старших к младшим.
 SYSTEM_ROLES: dict[str, tuple[int, str, list[str]]] = {
-    "owner": (90, "Владелец беседы — все права", ["*"]),
-    "руководитель": (80, "Руководитель: создание ролей, команды, сетки", HEAD_PERMS),
-    "спецадмин": (70, "СА (спец администратор): настройки, рассылка, сетки", SA_PERMS),
-    "замспецадмин": (60, "ЗСА (зам спец администратора): выдача ролей, проекты", ZSA_PERMS),
-    "згтс": (50, "ЗГТС: сообщения от имени бота", ZGTS_PERMS),
-    "гтс": (40, "ГТС: кики, ники участникам, закреп, зов", GTS_PERMS),
-    "га": (30, "ГА: списки нарушений, статистика и роли других, очистка", GA_PERMS),
-    "зга": (20, "ЗГА: муты, баны, варны, ники, поиск", ZGA_PERMS),
+    "owner": (100, "Владелец проекта — все права", ["*"]),
+    "руководитель": (95, "Руководитель: команды бота, удаление сеток, панель", HEAD_PERMS),
+    "замрук": (90, "Зам. руководителя: создание ролей и их прав, создание сеток", DEPUTY_HEAD_PERMS),
+    "спецадмин": (85, "СА: изменение настроек, рассылка, вход в сетки", SA_PERMS),
+    "замспецадмин": (80, "ЗСА: выдача и снятие ролей", ZSA_PERMS),
+    "гтс": (75, "ГТС: ссылки проектов", GTS_PERMS),
+    "тс": (70, "ТС: сообщения от имени бота, просмотр настроек", TS_PERMS),
+    "разработчик": (68, "Разработчик: как ТС", TS_PERMS),
+    "гс": (65, "ГС: ники участникам, зов", GS_PERMS),
+    "згс": (60, "ЗГС: кики, закреп", ZGS_PERMS),
+    "га": (55, "ГА: очистка сообщений", GA_PERMS),
+    "озга": (50, "ОЗГА: роли участников, информация о сетках", OZGA_PERMS),
+    "зга": (45, "ЗГА: список банов, статистика участников", ZGA_PERMS),
+    "куратор": (40, "Куратор администрации: списки мутов и варнов, список сеток", CURATOR_PERMS),
+    "стадмин": (35, "Старший администратор: баны", SENIOR_ADMIN_PERMS),
+    "администратор": (30, "Администратор: муты", ADMIN_PERMS_V6),
+    "младмин": (25, "Младший администратор: варны", JUNIOR_ADMIN_PERMS),
+    "хелпер": (20, "Хелпер: роли, ники, поиск", HELPER_PERMS),
+    "тестировщик": (15, "Тестировщик: поиск, свой ник", TESTER_PERMS),
+    "лидер": (12, "Лидер фракции: администрация, правила, свой ник", LEADER_PERMS),
     "member": (10, "Пользователь: безопасные пользовательские команды", MEMBER_PERMS),
 }
 
 # Роли прошлых версий: удаляются, если у них нет участников, иначе становятся обычными.
 RETIRED_ROLES = ("admin", "moderator")
+# Роли, которых больше нет: их участники переходят в новую роль, старая удаляется.
+REPLACED_ROLES = {"згтс": "тс"}
 # Какую роль получают админы беседы ВК (если включено «админы вк»).
 VK_ADMIN_ROLE = "спецадмин"
 # При смене версии системные роли в беседах приводятся к значениям выше (приоритет, описание, права).
-ROLES_VERSION = "5"
+ROLES_VERSION = "6"
 # Версии, при переходе на которые права системных ролей сбрасываются к значениям по умолчанию
 # (когда права убирались, а не только добавлялись).
-FULL_RESET_VERSIONS = {"4"}
+FULL_RESET_VERSIONS = {"4", "6"}
 # Права, добавленные в версиях ролей: при обновлении с прошлой версии они дописываются
 # к системным ролям, у которых есть по умолчанию, — без сброса ручных правок прав.
 ROLE_ADDITIONS: dict[str, list[str]] = {
@@ -84,11 +100,11 @@ ROLE_REMOVALS: dict[str, dict[str, list[str]]] = {
 }
 
 # Порядок уровней в справке (/хелп), от младшего к старшему.
-HELP_LEVELS = ["member", "зга", "га", "гтс", "згтс", "замспецадмин", "спецадмин", "руководитель", "owner"]
+HELP_LEVELS = sorted(SYSTEM_ROLES, key=lambda name: SYSTEM_ROLES[name][0])
 
 ALL_KNOWN_NODES = sorted(set(ADMIN_PERMS) | set(HEAD_PERMS) | {"botowner.conversations"})
 # Роль, начиная с которой доступна /панель (Руководитель и выше).
-PANEL_MIN_PRIORITY = 80
+PANEL_MIN_PRIORITY = 95
 
 
 def node_matches(granted: str, required: str) -> bool:
@@ -159,6 +175,12 @@ class AccessService:
             else:
                 await repo.make_system_role(role["id"], priority, description)
                 await repo.replace_role_perms(role["id"], perms)
+        for old_name, new_name in REPLACED_ROLES.items():
+            old = await repo.get_role(peer_id, old_name)
+            new = await repo.get_role(peer_id, new_name)
+            if old is not None and new is not None:
+                await repo.move_role_holders(old["id"], new["id"])
+                await repo.delete_role(old["id"])
         for name in RETIRED_ROLES:
             role = await repo.get_role(peer_id, name)
             if role is None:

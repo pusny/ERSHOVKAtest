@@ -344,6 +344,13 @@ class Repo:
                 )
         return role_id
 
+    async def move_role_holders(self, old_role_id: int, new_role_id: int) -> None:
+        """Все, у кого была старая роль, получают новую (у кого она уже есть — без дублей)."""
+        await self.db.execute(
+            "UPDATE OR IGNORE user_roles SET role_id=? WHERE role_id=?", (new_role_id, old_role_id)
+        )
+        await self.db.execute("DELETE FROM user_roles WHERE role_id=?", (old_role_id,))
+
     async def delete_role(self, role_id: int) -> None:
         await self.db.execute("DELETE FROM roles WHERE id=?", (role_id,))
 

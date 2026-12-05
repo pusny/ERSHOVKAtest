@@ -194,14 +194,16 @@ def _press(bot, user_id, keyboard, label, n=[0]):
 
 def test_role_create_with_priority(bot):
     invite_bot(bot)
-    run(bot, message("/роль создать хелпер 65 Помощник модераторов", from_id=INVITER))
-    assert "Роль «хелпер» создана (приоритет 65" in bot.vk.last()
-    role = bot.loop.run_until_complete(bot.repo.get_role(PEER, "хелпер"))
+    run(bot, message("/роль создать хелпер 65", from_id=INVITER))  # занято системной ролью
+    assert "создана" not in bot.vk.last()
+    run(bot, message("/роль создать помощник 65 Помощник модераторов", from_id=INVITER))
+    assert "Роль «помощник» создана (приоритет 65" in bot.vk.last()
+    role = bot.loop.run_until_complete(bot.repo.get_role(PEER, "помощник"))
     assert role["priority"] == 65 and role["description"] == "Помощник модераторов"
     run(bot, message("/роль создать стажёр", from_id=INVITER))
     assert "приоритет 20" in bot.vk.last()
     run(bot, message("/роль создать босс 100", from_id=INVITER))  # владелец беседы — уровень 100
-    assert "от 1 до 89" in bot.vk.last()
+    assert "от 1 до 99" in bot.vk.last()
     run(bot, message("/роль создать 65", from_id=INVITER))
     assert "не только цифры" in bot.vk.last()
 
@@ -236,7 +238,7 @@ def test_help_list_by_roles(bot):
     assert "\n/топ — " in text and "🚨 Модерация" not in text and "<ссылка>" not in text
     # подробная справка по команде — с полным названием роли
     run(bot, message("/хелп мут", from_id=INVITER))
-    assert "Как писать: /мут" in bot.vk.last() and "Доступна с роли: Заместитель главного администратора" in bot.vk.last()
+    assert "Как писать: /мут" in bot.vk.last() and "Доступна с роли: Администратор" in bot.vk.last()
     run(bot, message("/хелп очистить", from_id=INVITER))
     assert "Как писать: /очистить" in bot.vk.last() and "Доступна с роли: Главный администратор" in bot.vk.last()
 
@@ -248,13 +250,13 @@ def test_levels_roles(bot):
     run(bot, message("привет", from_id=MOD))
     run(bot, message("/роль 30 спец администратор", from_id=INVITER))
     assert "получает роль «СА»" in bot.vk.last()
-    # спец администратор (60) выдаёт ГА (30) участнику
+    # СА (85) выдаёт ГА (55) участнику
     run(bot, message("/роль 20 га", from_id=MOD))
     assert "получает роль «ГА»" in bot.vk.last()
     # ГА может мутить, но не кикать
     run(bot, message("/кик 10", from_id=MEMBER))
     assert "требуется право «кик»" in bot.vk.last()
-    # спец администратор не может выдать руководителя (90 > 60)
+    # СА не может выдать руководителя (95 > 85)
     run(bot, message("/роль 20 руководитель", from_id=MOD))
     assert "не ниже вашей" in bot.vk.last()
     run(bot, message("/роль 20 -га", from_id=MOD))
@@ -267,15 +269,19 @@ def test_levels_roles(bot):
         (PEER,)))
     run(bot, message("/роль сброс руководитель", from_id=INVITER))
     role = bot.loop.run_until_complete(bot.repo.get_role(PEER, "руководитель"))
-    assert role["priority"] == 80 and role["is_system"] == 1
+    assert role["priority"] == 95 and role["is_system"] == 1
     run(bot, message("/роли", from_id=INVITER))
     roles_list = bot.vk.last()
-    assert "🛡️СА — приоритет 70" in roles_list and "🎖ЗГА — приоритет 20" in roles_list
+    assert "🛡️СА — приоритет 85" in roles_list and "🎖ЗГА — приоритет 45" in roles_list
+    assert "🔱Владелец проекта — приоритет 100" in roles_list and "🚩Лидер фракции — приоритет 12" in roles_list
+    assert "ЗГТС" not in roles_list
     assert "Права:" not in roles_list  # короткий список без прав
     run(bot, message("/роли га", from_id=INVITER))
-    assert "🔰ГА — приоритет 30" in bot.vk.last() and "мут" in bot.vk.last()
+    assert "🔰ГА — приоритет 55" in bot.vk.last() and "мут" in bot.vk.last()
     run(bot, message("/роли зам спец администратора", from_id=INVITER))
-    assert "ЗСА — приоритет 60" in bot.vk.last()
+    assert "ЗСА — приоритет 80" in bot.vk.last()
+    run(bot, message("/роли главный следящий", from_id=INVITER))
+    assert "👁ГС — приоритет 65" in bot.vk.last()
 
 
 def test_interface_is_russian(bot):
@@ -289,7 +295,7 @@ def test_interface_is_russian(bot):
     run(bot, message("/роли", from_id=INVITER))
     roles_text = bot.vk.last()
     assert "Владелец" in roles_text and "Руководитель" in roles_text and "Пользователь" in roles_text
-    assert "Модератор" not in roles_text and "Администратор" not in roles_text
+    assert "Модератор" not in roles_text and "Старший администратор" in roles_text
     assert "moderation." not in roles_text and "admin" not in roles_text
     run(bot, message("/роли гтс", from_id=INVITER))
     assert "кик" in bot.vk.last() and "moderation." not in bot.vk.last()
@@ -371,7 +377,7 @@ def test_staff_list_with_emoji(bot):
     text = bot.vk.last()
     assert text.startswith("Админы беседы")
     lines = text.splitlines()
-    assert lines[2] == "[id10|User10] - 🔱Владелец"
+    assert lines[2] == "[id10|User10] - 🔱Владелец проекта"
     assert lines[3] == "[id20|User20] - ⚜️Руководитель"
     assert lines[4] == "[id30|User30] - 🎖ЗГА"
 
@@ -485,7 +491,7 @@ def test_retired_roles_migration(bot):
     assert loop.run_until_complete(repo.get_role(PEER, "admin")) is None
     moderator = loop.run_until_complete(repo.get_role(PEER, "moderator"))
     assert moderator is not None and moderator["is_system"] == 0  # участник роль не потерял
-    assert loop.run_until_complete(repo.get_role(PEER, "owner"))["priority"] == 90
+    assert loop.run_until_complete(repo.get_role(PEER, "owner"))["priority"] == 100
     assert loop.run_until_complete(repo.get_state(f"roles_v:{PEER}")) == ROLES_VERSION
 
 
@@ -624,30 +630,43 @@ def test_roles_v4_full_reset(bot):
     assert perms == {"help.view", "stats.self", "top.view", "online.view", "q.self", "project.view"}
 
 
-def test_roles_v5_zga_loses_clean(bot):
+def test_roles_v6_forum_roles(bot):
     invite_bot(bot)
     repo, loop = bot.repo, bot.loop
-    zga = loop.run_until_complete(repo.get_role(PEER, "зга"))
+    # беседа на версии 5: была роль ЗГТС с участником, у ГА приоритет 30
+    zgts = loop.run_until_complete(repo.create_role(PEER, "згтс", "ЗГТС", 50, None, ["say.use"], True))
+    loop.run_until_complete(repo.grant_role(PEER, MEMBER, zgts, INVITER))
     ga = loop.run_until_complete(repo.get_role(PEER, "га"))
-    # беседа на версии 4: у ЗГА была очистка и ручная правка (кик)
-    loop.run_until_complete(repo.add_role_perm(zga["id"], "chat.clean"))
-    loop.run_until_complete(repo.add_role_perm(zga["id"], "moderation.kick"))
-    loop.run_until_complete(repo.set_state(f"roles_v:{PEER}", "4"))
+    loop.run_until_complete(repo.set_role_priority(ga["id"], 30))
+    loop.run_until_complete(repo.set_state(f"roles_v:{PEER}", "5"))
     bot.access._synced.clear()
-    run(bot, message("привет", from_id=MEMBER))
-    perms = loop.run_until_complete(repo.role_perms([zga["id"], ga["id"]]))
-    assert "chat.clean" not in perms[zga["id"]] and "moderation.kick" in perms[zga["id"]]
-    assert "chat.clean" in perms[ga["id"]]
+    run(bot, message("привет", from_id=MOD))
+    assert loop.run_until_complete(repo.get_role(PEER, "згтс")) is None
+    names = [r["name"] for r in loop.run_until_complete(repo.user_roles(PEER, MEMBER))]
+    assert names == ["тс"]  # участник ЗГТС стал ТС
+    assert loop.run_until_complete(repo.get_role(PEER, "га"))["priority"] == 55
+    assert loop.run_until_complete(repo.get_role(PEER, "хелпер"))["priority"] == 20
+    # права растут по лестнице: Мл. админ — варны, Администратор — муты, Ст. админ — баны
     grant_admin(bot)
-    # ЗГА не может /очистить и /списокправ, ГА может /очистить
+    run(bot, message("/роль 20 -тс", from_id=INVITER))
+    run(bot, message("/роль 20 младший администратор", from_id=INVITER))
+    run(bot, message("/мут 30", from_id=MEMBER))
+    assert "требуется право «мут»" in bot.vk.last()
+    run(bot, message("/роль 20 админ", from_id=INVITER))
+    assert "получает роль «Администратор»" in bot.vk.last()
+    run(bot, message("/мут 30 10мин", from_id=MEMBER))
+    assert "в муте" in bot.vk.last()
+    run(bot, message("/бан 30", from_id=MEMBER))
+    assert "требуется право «бан»" in bot.vk.last()
+    # /очистить — с ГА, не у ЗГА; /списокправ — с Зам. руководителя
     run(bot, message("/роль 20 зга", from_id=INVITER))
     run(bot, message("/очистить 3", from_id=MEMBER))
-    assert "Недостаточно прав" in bot.vk.last()
-    run(bot, message("/списокправ", from_id=MEMBER))
     assert "Недостаточно прав" in bot.vk.last()
     run(bot, message("/роль 20 га", from_id=INVITER))
     run(bot, message("/очистить 3", from_id=MEMBER))
     assert "Удалено сообщений" in bot.vk.last()
+    run(bot, message("/списокправ", from_id=MEMBER))
+    assert "Недостаточно прав" in bot.vk.last()
 
 
 def test_call_mixed_mode(bot):

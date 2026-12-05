@@ -17,7 +17,7 @@ from .netutil import access_in, network_report, network_targets, split_network
 if TYPE_CHECKING:
     from ..bot import Bot
 
-# В /админы попадают роли от этого уровня (ЗГА и выше).
+# В /админы попадают роли от этого приоритета (Хелпер и выше; Лидер фракции и Тестировщик — нет).
 STAFF_MIN_PRIORITY = 20
 
 SUB_CREATE = {"create", "создать"}
@@ -37,7 +37,7 @@ USAGE = (
     "/роль право <роль> +<право> -<право> … — изменить права роли\n"
     "/роль приоритет <роль> <число> — приоритет роли\n"
     "/роль сброс <системная роль> — вернуть права и приоритет по умолчанию\n\n"
-    "Роли: ЗГА, ГА, ГТС, ЗГТС, ЗСА, СА, Руководитель, Владелец.\n"
+    "Роли и их приоритеты: /роли\n"
     "Пример: /роль @имя са\n"
     "Список прав: /списокправ"
 )
@@ -112,7 +112,7 @@ async def _create(ctx: Ctx) -> None:
     if len(ctx.args) >= 3 and ctx.args[2].isdigit():
         priority = int(ctx.args[2])
         if not 1 <= priority <= max_priority:
-            raise UserError(f"Приоритет должен быть от 1 до {max_priority} (ниже вашего уровня).")
+            raise UserError(f"Приоритет должен быть от 1 до {max_priority} (ниже вашего приоритета).")
         description = safe_text(ctx.rest(3), 200)
     else:
         priority = min(DEFAULT_CUSTOM_PRIORITY, max_priority)
@@ -147,7 +147,7 @@ async def _perm(ctx: Ctx) -> None:
         raise UserError("Использование: /роль право <роль> +<право> -<право> …\nСписок прав: /списокправ")
     role = await _role_or_error(ctx, ctx.args[1])
     if role["name"] == "owner":
-        raise UserError("Права роли «владелец» не изменяются (у неё все права).")
+        raise UserError("Права роли «Владелец проекта» не изменяются (у неё все права).")
     _can_manage_role(ctx, role)
     assert ctx.access is not None
     added, removed, errors = [], [], []
@@ -237,7 +237,7 @@ async def _reset(ctx: Ctx) -> None:
     await ctx.bot.repo.make_system_role(role["id"], priority, description)
     await ctx.bot.repo.replace_role_perms(role["id"], perms)
     await log(ctx, None, {"role": role["name"]}, command="role.reset")
-    await ctx.reply(f"Роль «{role_title(role['name'])}» сброшена по умолчанию: уровень {priority}, стандартные права.")
+    await ctx.reply(f"Роль «{role_title(role['name'])}» сброшена по умолчанию: приоритет {priority}, стандартные права.")
 
 
 async def _grant_or_revoke(ctx: Ctx) -> None:

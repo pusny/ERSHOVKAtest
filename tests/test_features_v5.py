@@ -42,9 +42,9 @@ def two_chats_network(bot):
 
 def test_role_by_priority(bot):
     invite(bot)
-    run(bot, message("/роль 20 30", from_id=INVITER))
+    run(bot, message("/роль 20 55", from_id=INVITER))
     assert "получает роль «ГА»" in bot.vk.last()
-    run(bot, message("/роль 20 -30", from_id=INVITER))
+    run(bot, message("/роль 20 -55", from_id=INVITER))
     assert "Роль «ГА» снята" in bot.vk.last()
     run(bot, message("/роль 20 33", from_id=INVITER))
     assert "Нет роли с приоритетом 33" in bot.vk.last()
@@ -52,7 +52,7 @@ def test_role_by_priority(bot):
 
 def test_role_by_network(bot):
     two_chats_network(bot)
-    run(bot, message("/роль 20 30 сетка ершовка", from_id=INVITER))
+    run(bot, message("/роль 20 55 сетка ершовка", from_id=INVITER))
     assert "выполнено в 2 из 2" in bot.vk.last()
     for peer in (PEER, OTHER):
         names = [r["name"] for r in bot.loop.run_until_complete(bot.repo.user_roles(peer, MEMBER))]
@@ -236,7 +236,7 @@ def test_commands_by_reply(bot):
     admin(bot)
     run(bot, message("привет", from_id=MEMBER))
     cases = [
-        ("/роль СА", "получает роль «СА»"), ("/роль -СА", "Роль «СА» снята"), ("/роль 30", "получает роль «ГА»"),
+        ("/роль СА", "получает роль «СА»"), ("/роль -СА", "Роль «СА» снята"), ("/роль 55", "получает роль «ГА»"),
         ("/мут 10мин флуд", "в муте на 10 мин"), ("/размут", "Мут с [id20|User20] снят"),
         ("/варн мат", "получает предупреждение"), ("/разварн", "снято"),
         ("/бан 1д реклама", "забанен(а) на 1 д"), ("/разбан", "разбанен(а)"),
