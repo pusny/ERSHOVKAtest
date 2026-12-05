@@ -229,7 +229,7 @@ def test_help_mentions_roles_not_levels(bot):
     run(bot, message("/хелп", from_id=INVITER))
     text = bot.vk.last()
     assert text.startswith("📖 Команды, доступные вам") and "уровень" not in text.lower()
-    assert "Владелец:" in text or "Руководитель:" in text
+    assert "Руководитель:" not in text and "\n/мут " in text
 
 def test_commands_by_reply(bot):
     invite(bot)

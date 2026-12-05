@@ -209,40 +209,36 @@ def test_role_create_with_priority(bot):
 def test_help_list_by_roles(bot):
     invite_bot(bot)
     grant_admin(bot)
-    # владелец видит все роли от Пользователя до Владельца, без кнопок
+    # владелец видит все команды одним списком, без кнопок и без заголовков ролей
     run(bot, message("/хелп", from_id=INVITER))
     text, kb = bot.vk.sent[-1][1], bot.vk.sent[-1][2]
     assert kb is None or kb.get("inline") is False  # только нижняя клавиатура, кнопок справки нет
-    order = ["Пользователь:", "Заместитель главного администратора:", "Главный администратор:",
-             "Главный технический специалист:", "Руководитель:"]
+    for title in ("Пользователь:", "Заместитель главного администратора:", "Главный администратор:",
+                  "Руководитель:", "Владелец:"):
+        assert title not in text
+    assert "\n\n/" not in text.split("\n", 2)[2]  # список сплошной, без пустых строк между ролями
+    # порядок — от команд младших ролей к старшим
+    order = ["\n/хелп ", "\n/мут ", "\n/очистить ", "\n/кик ", "\n/списокправ"]
     positions = [text.index(t) for t in order]
     assert positions == sorted(positions)
-    assert "ЗГА:" not in text
-    assert "/панель" not in text
-    # /очистить — с ГА, /списокправ — с Руководителя
-    ga_part = text.split("Главный администратор:")[1].split("Главный технический специалист:")[0]
-    assert "\n/очистить " in ga_part
-    head_part = text.split("Руководитель:")[1]
-    assert "\n/списокправ" in head_part and text.count("/списокправ") == 1
-    # команда показана один раз — в разделе самой младшей роли
-    assert text.count("\n/мут ") == 1
-    zga_part = text.split("Заместитель главного администратора:")[1].split("Главный администратор:")[0]
-    assert "/мут" in zga_part and "/бан" in zga_part
-    # участник с ролью ГА видит разделы только до своей роли
+    assert "/панель" not in text and "_" not in text
+    assert text.count("\n/мут ") == 1 and text.count("/списокправ") == 1
+    # участник с ролью ГА видит команды только до своей роли
     run(bot, message("/роль 20 га", from_id=INVITER))
     run(bot, message("/хелп", from_id=MEMBER))
     text = bot.vk.last()
-    assert "Главный администратор:" in text and "Главный технический специалист:" not in text
-    assert "Руководитель:" not in text and "\n/кик " not in text and "/списокправ" not in text
+    assert "\n/очистить " in text and "\n/мут " in text
+    assert "\n/кик " not in text and "/списокправ" not in text
     # пользователь — только свои команды
     run(bot, message("/хелп", from_id=MOD))
     text = bot.vk.last()
-    assert "Пользователь:" in text and "Заместитель главного администратора:" not in text
+    assert "\n/топ " in text and "\n/мут " not in text
     # подробная справка по команде — с полным названием роли
     run(bot, message("/хелп мут", from_id=INVITER))
     assert "Как писать: /мут" in bot.vk.last() and "Доступна с роли: Заместитель главного администратора" in bot.vk.last()
     run(bot, message("/хелп очистить", from_id=INVITER))
     assert "Как писать: /очистить" in bot.vk.last() and "Доступна с роли: Главный администратор" in bot.vk.last()
+
 
 def test_levels_roles(bot):
     invite_bot(bot)

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from ..core.context import Ctx
 from ..core.errors import UserError
-from ..core.i18n import perm_code, role_emoji, role_full_title
+from ..core.i18n import perm_code, role_full_title
 from ..core.permissions import HELP_LEVELS, SYSTEM_ROLES, node_matches
 from ..core.registry import Command
 from ..vk import PEER_OFFSET
@@ -128,10 +128,10 @@ def _line(cmd: Command) -> str:
 
 
 async def _overview(bot: "Bot", peer_id: int, access) -> str:
-    """Все доступные пользователю команды, разбитые по ролям от младшей к старшей.
+    """Все доступные пользователю команды одним списком, от младших ролей к старшим.
 
-    Каждая команда — в разделе самой младшей роли, которой она доступна, поэтому список
-    заканчивается на роли того, кто спросил, и команды не повторяются.
+    Каждая команда стоит на месте самой младшей роли, которой она доступна, поэтому список
+    заканчивается командами роли того, кто спросил, и команды не повторяются.
     """
     conv_id = peer_id if peer_id > PEER_OFFSET else None
     by_level, _ = await _level_commands(bot, peer_id)
@@ -154,20 +154,11 @@ async def _overview(bot: "Bot", peer_id: int, access) -> str:
 
     if not groups:
         return "Вам пока не доступна ни одна команда. Обратитесь к администрации беседы."
+    # Одним списком, без заголовков ролей: сначала команды младших ролей, потом старших.
     lines = ["📖 Команды, доступные вам", ""]
     for key in [*HELP_LEVELS, "other", "botowner"]:
-        cmds = groups.get(key)
-        if not cmds:
-            continue
-        if key == "other":
-            title = "📌 Дополнительно"
-        elif key == "botowner":
-            title = "🛠 Владелец бота"
-        else:
-            title = f"{role_emoji(key)}{role_full_title(key)}"
-        lines.append(f"{title}:")
-        lines.extend(_line(c) for c in cmds)
-        lines.append("")
+        lines.extend(_line(c) for c in groups.get(key, []))
+    lines.append("")
     lines.append("Подробно о команде: /хелп <команда>, например /хелп мут")
     return "\n".join(lines)
 
