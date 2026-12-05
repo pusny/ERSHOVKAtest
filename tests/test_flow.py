@@ -653,7 +653,7 @@ def test_roles_v6_forum_roles(bot):
     run(bot, message("/мут 30", from_id=MEMBER))
     assert "требуется право «мут»" in bot.vk.last()
     run(bot, message("/роль 20 админ", from_id=INVITER))
-    assert "получает роль «Администратор»" in bot.vk.last()
+    assert "повышен(а): 🔹Младший администратор → 🔷Администратор" in bot.vk.last()
     run(bot, message("/мут 30 10мин", from_id=MEMBER))
     assert "в муте" in bot.vk.last()
     run(bot, message("/бан 30", from_id=MEMBER))

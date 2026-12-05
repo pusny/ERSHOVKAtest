@@ -50,6 +50,41 @@ def test_role_by_priority(bot):
     assert "Нет роли с приоритетом 33" in bot.vk.last()
 
 
+def test_role_switch_replaces_previous(bot):
+    invite(bot)
+    # ответом на сообщение: новая роль заменяет прежнюю, а не добавляется к ней
+    run(bot, message("/роль 55", from_id=INVITER, reply_from=MEMBER))
+    assert "получает роль «ГА»" in bot.vk.last()
+    run(bot, message("/роль 95", from_id=INVITER, reply_from=MEMBER))
+    assert "⬆️ [id20|User20] повышен(а): 🔰ГА → ⚜️Руководитель." in bot.vk.last()
+    names = [r["name"] for r in bot.loop.run_until_complete(bot.repo.user_roles(PEER, MEMBER))]
+    assert names == ["руководитель"]
+    run(bot, message("/роль 55", from_id=INVITER, reply_from=MEMBER))
+    assert "⬇️ [id20|User20] понижен(а): ⚜️Руководитель → 🔰ГА." in bot.vk.last()
+    run(bot, message("/роль 55", from_id=INVITER, reply_from=MEMBER))
+    assert "уже есть роль «ГА»" in bot.vk.last()
+    run(bot, message("/роль -55", from_id=INVITER, reply_from=MEMBER))
+    assert "Роль «ГА» снята" in bot.vk.last() and "Теперь: ♨️Пользователь" in bot.vk.last()
+    assert bot.loop.run_until_complete(bot.repo.user_roles(PEER, MEMBER)) == []
+
+
+def test_role_by_network_notifies_other_chats(bot):
+    two_chats_network(bot)
+    run(bot, message("/роль 20 55 ершовка", from_id=INVITER))
+    other = [text for peer, text, _ in bot.vk.sent if peer == OTHER][-1]
+    assert other.startswith("🌐 По сетке «ершовка»:")
+    assert "[id20|User20] получает роль «ГА»." in other and "Выдал(а): [id10|" in other
+    run(bot, message("/роль 20 95 ершовка", from_id=INVITER))
+    other = [text for peer, text, _ in bot.vk.sent if peer == OTHER][-1]
+    assert "повышен(а): 🔰ГА → ⚜️Руководитель" in other
+    for peer in (PEER, OTHER):
+        names = [r["name"] for r in bot.loop.run_until_complete(bot.repo.user_roles(peer, MEMBER))]
+        assert names == ["руководитель"]
+    run(bot, message("/роль 20 -95 ершовка", from_id=INVITER))
+    other = [text for peer, text, _ in bot.vk.sent if peer == OTHER][-1]
+    assert "снята" in other and "Снял(а): [id10|" in other
+
+
 def test_role_by_network(bot):
     two_chats_network(bot)
     run(bot, message("/роль 20 55 сетка ершовка", from_id=INVITER))

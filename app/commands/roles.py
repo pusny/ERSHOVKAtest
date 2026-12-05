@@ -12,6 +12,7 @@ from ..core.i18n import (
 from ..core.parsing import PERM_RE, ROLE_NAME_RE, clean_label, safe_text
 from ..core.permissions import ALL_KNOWN_NODES, DEFAULT_CUSTOM_PRIORITY, SYSTEM_ROLES, VK_ADMIN_ROLE
 from .common import check_hierarchy, command, log, mention
+from ..vk import VKAPIError
 from .netutil import access_in, network_report, network_targets, split_network
 
 if TYPE_CHECKING:
@@ -262,6 +263,38 @@ async def _trailing_network(ctx: Ctx, args: list[str]) -> tuple[list[str], str |
     return args[:-1], args[-1]
 
 
+async def _apply_role(bot, peer_id: int, target: int, role, by: int, revoke: bool) -> tuple[bool, list]:
+    """Выдаёт или снимает роль. У участника одна роль: новая заменяет прежние (как в чат-менеджерах).
+
+    Возвращает (изменилось ли что-то, прежние роли участника без этой).
+    """
+    repo = bot.repo
+    current = list(await repo.user_roles(peer_id, target))
+    others = [r for r in current if r["id"] != role["id"]]
+    if revoke:
+        return await repo.revoke_role(peer_id, target, role["id"]), others
+    if len(current) == 1 and not others:
+        return False, []
+    for r in others:
+        await repo.revoke_role(peer_id, target, r["id"])
+    if len(current) == len(others):
+        await repo.grant_role(peer_id, target, role["id"], by)
+    return True, others
+
+
+def _role_change_text(who: str, role, previous: list, revoke: bool) -> str:
+    title = role_title(role["name"])
+    if revoke:
+        return f"Роль «{title}» снята с {who}. Теперь: {role_emoji('member')}{role_button('member')}."
+    previous = [r for r in previous if r["name"] != "member"]
+    if not previous:
+        return f"{who} получает роль «{title}»."
+    old = max(previous, key=lambda r: r["priority"])
+    arrow, verb = ("⬆️", "повышен(а)") if role["priority"] > old["priority"] else ("⬇️", "понижен(а)")
+    return (f"{arrow} {who} {verb}: {role_emoji(old['name'])}{role_button(old['name'])} → "
+            f"{role_emoji(role['name'])}{role_button(role['name'])}.")
+
+
 async def _grant_or_revoke(ctx: Ctx) -> None:
     target = ctx.take_target()
     args, network_name = split_network(ctx.args)
@@ -279,24 +312,24 @@ async def _grant_or_revoke(ctx: Ctx) -> None:
     role = await _role_or_error(ctx, name)
     _can_manage_role(ctx, role)
     await check_hierarchy(ctx, target)
-    repo = ctx.bot.repo
     who = await mention(ctx, target)
     title = role_title(role["name"])
-    if revoke:
-        if not await repo.revoke_role(ctx.peer_id, target, role["id"]):
-            raise UserError(f"У {who} нет роли «{title}».")
-        await log(ctx, target, {"role": role["name"], "op": "revoke"}, command="role.revoke")
-        await ctx.reply(f"Роль «{title}» снята с {who}.")
-    else:
+    if not revoke:
         await ctx.bot.users.ensure([target])
-        if not await repo.grant_role(ctx.peer_id, target, role["id"], ctx.user_id):
-            raise UserError(f"У {who} уже есть роль «{title}».")
-        await log(ctx, target, {"role": role["name"], "op": "grant"}, command="role.grant")
-        await ctx.reply(f"{who} получает роль «{title}».")
+    changed, previous = await _apply_role(ctx.bot, ctx.peer_id, target, role, ctx.user_id, revoke)
+    if not changed:
+        raise UserError(f"У {who} нет роли «{title}»." if revoke else f"У {who} уже есть роль «{title}».")
+    await log(ctx, target, {"role": role["name"], "op": "revoke" if revoke else "grant",
+                            "previous": [r["name"] for r in previous]},
+              command="role.revoke" if revoke else "role.grant")
+    await ctx.reply(_role_change_text(who, role, previous, revoke))
 
 
 async def _grant_or_revoke_network(ctx: Ctx, target: int, name: str, revoke: bool, network_name: str) -> None:
-    """Глобальная роль: выдать/снять во всех беседах сетки, где у автора хватает прав."""
+    """Глобальная роль: выдать/снять во всех беседах сетки, где у автора хватает прав.
+
+    В каждой беседе сетки (кроме текущей) бот пишет, кому и какая роль выдана и кем.
+    """
     bot = ctx.bot
     network, peers = await network_targets(ctx, network_name)
     if target in bot.config.bot_owner_ids or target <= 0:
@@ -322,16 +355,24 @@ async def _grant_or_revoke_network(ctx: Ctx, target: int, name: str, revoke: boo
             if target != ctx.user_id and await bot.access.level_of(peer, target) >= access.level:
                 skipped.append(f"{label}: у пользователя роль не ниже вашей")
                 continue
-        if revoke:
-            changed = await bot.repo.revoke_role(peer, target, role["id"])
-        else:
-            changed = await bot.repo.grant_role(peer, target, role["id"], ctx.user_id)
-        done += 1
+        changed, previous = await _apply_role(bot, peer, target, role, ctx.user_id, revoke)
         if not changed:
             skipped.append(f"{label}: {'роли и так нет' if revoke else 'роль уже есть'}")
-            done -= 1
+            continue
+        done += 1
         await bot.repo.log_action(peer, ctx.user_id, target, "role.network",
-                                  {"role": role["name"], "revoke": revoke, "network": network["name"]}, "ok")
+                                  {"role": role["name"], "revoke": revoke, "network": network["name"],
+                                   "previous": [r["name"] for r in previous]}, "ok")
+        if peer != ctx.peer_id:
+            who_here = await bot.users.mention(peer, target)
+            by_here = await bot.users.mention(peer, ctx.user_id)
+            text = (f"🌐 По сетке «{network['name']}»:\n"
+                    f"{_role_change_text(who_here, role, previous, revoke)}\n"
+                    f"{'Снял(а)' if revoke else 'Выдал(а)'}: {by_here}")
+            try:
+                await bot.vk.send(peer, text, dedup_key=f"netrole:{ctx.peer_id}:{ctx.cmid}:{peer}")
+            except VKAPIError:
+                pass
     who = await mention(ctx, target)
     action = f"Роль «{title}» {'снята с' if revoke else 'выдана'} {who}"
     await ctx.reply(network_report(action, network["name"], done, len(peers), skipped))
