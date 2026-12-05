@@ -1,6 +1,6 @@
-"""Справка: список команд по ролям — от «Пользователя» до роли того, кто спросил.
+"""Справка: доступные команды по разделам (основное, модерация, роли…).
 
-/хелп            — все доступные вам команды, разбитые по ролям (без кнопок);
+/хелп            — все доступные вам команды по разделам (без кнопок);
 /хелп <команда>  — подробная справка по команде.
 """
 from __future__ import annotations
@@ -77,9 +77,9 @@ EXAMPLES: dict[str, list[str]] = {
 # Подсказки, которые видят только те, у кого есть дополнительное право (например, менять проекты).
 MANAGE_HINTS: dict[str, tuple[str, list[str]]] = {
     "project": ("project.manage", [
-        "/проект Форум https://forum.ershovka.online — добавить или изменить ссылку",
-        "/проект Форум - — удалить",
-        "/проект Форум цвет зелёный — цвет кнопки",
+        "/проект <название> <ссылка> — добавить или изменить ссылку",
+        "/проект <название> - — удалить ссылку",
+        "/проект <название> цвет <цвет> — цвет кнопки",
     ]),
 }
 
@@ -123,43 +123,54 @@ async def _level_commands(bot: "Bot", peer_id: int) -> tuple[dict[str, list[Comm
     return result, {key: prio for key, (prio, _) in info.items()}
 
 
-def _line(cmd: Command) -> str:
-    return f"{cmd.primary}{' ' + cmd.usage if cmd.usage else ''} — {cmd.description}"
+# Разделы справки: (заголовок, команды по порядку). Команды не из списка попадают в «Другое».
+SECTIONS: list[tuple[str, list[str]]] = [
+    ("📋 Основное", ["help", "stats", "top", "online", "search", "rules", "keyboard", "q"]),
+    ("🔗 Проекты", ["project"]),
+    ("🏷 Никнеймы", ["nick", "rnick", "nlist", "nonick", "-niki"]),
+    ("🚨 Модерация", ["kick", "mute", "unmute", "mutlist", "warn", "unwarn", "warnlist",
+                     "ban", "unban", "banlist", "clean", "pin", "unpin"]),
+    ("🎭 Роли", ["roles", "staff", "rights", "role", "perms"]),
+    ("📢 Объявления", ["call", "say", "mailing"]),
+    ("⚙️ Настройки", ["settings", "cmd"]),
+    ("🌐 Сетки", ["global", "global.list", "global.info", "global.join", "global.leave", "+global", "-global"]),
+    ("💬 Беседы бота", ["conversations", "conversations.sync", "conversations.sync_all",
+                       "conversations.test", "conversations.exit"]),
+]
+
+
+def _short_line(cmd: Command) -> str:
+    return f"{cmd.primary} — {cmd.description}"
 
 
 async def _overview(bot: "Bot", peer_id: int, access) -> str:
-    """Все доступные пользователю команды одним списком, от младших ролей к старшим.
+    """Все доступные пользователю команды по разделам (основное, модерация, роли…).
 
-    Каждая команда стоит на месте самой младшей роли, которой она доступна, поэтому список
-    заканчивается командами роли того, кто спросил, и команды не повторяются.
+    Показываются только команды, на которые у спросившего есть права, поэтому владелец
+    видит всё, а пользователь — только свои команды.
     """
     conv_id = peer_id if peer_id > PEER_OFFSET else None
-    by_level, _ = await _level_commands(bot, peer_id)
-    first_level: dict[str, str] = {}
-    for key in HELP_LEVELS:
-        for cmd in by_level[key]:
-            first_level.setdefault(cmd.name, key)
-
-    groups: dict[str, list[Command]] = {}
+    available: dict[str, Command] = {}
     for cmd in bot.registry.commands.values():
         if cmd.hidden or (cmd.scope == "chat" and conv_id is None):
             continue
         eff = await bot.effective_command(cmd, conv_id)
-        if not eff.enabled or not access.can(eff.permission):
-            continue
-        if _is_bot_owner_cmd(cmd):
-            groups.setdefault("botowner", []).append(cmd)
-        else:
-            groups.setdefault(first_level.get(cmd.name, "other"), []).append(cmd)
+        if eff.enabled and access.can(eff.permission):
+            available[cmd.name] = cmd
 
-    if not groups:
+    if not available:
         return "Вам пока не доступна ни одна команда. Обратитесь к администрации беседы."
-    # Одним списком, без заголовков ролей: сначала команды младших ролей, потом старших.
-    lines = ["📖 Команды, доступные вам", ""]
-    for key in [*HELP_LEVELS, "other", "botowner"]:
-        lines.extend(_line(c) for c in groups.get(key, []))
-    lines.append("")
-    lines.append("Подробно о команде: /хелп <команда>, например /хелп мут")
+    lines = ["📖 Команды, доступные вам"]
+    sections = [*SECTIONS, ("📌 Другое", [n for n in available if not any(n in s for _, s in SECTIONS)])]
+    for title, names in sections:
+        block = [_short_line(available[n]) for n in names if n in available]
+        for name in names:
+            hint = MANAGE_HINTS.get(name)
+            if name in available and hint is not None and access.can(hint[0]):
+                block.extend(hint[1])
+        if block:
+            lines += ["", title, *block]
+    lines += ["", "Подробно о команде: /хелп <команда>, например /хелп мут"]
     return "\n".join(lines)
 
 

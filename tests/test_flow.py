@@ -209,30 +209,31 @@ def test_role_create_with_priority(bot):
 def test_help_list_by_roles(bot):
     invite_bot(bot)
     grant_admin(bot)
-    # владелец видит все команды одним списком, без кнопок и без заголовков ролей
+    # владелец видит все разделы, без кнопок и без английских названий
     run(bot, message("/хелп", from_id=INVITER))
     text, kb = bot.vk.sent[-1][1], bot.vk.sent[-1][2]
     assert kb is None or kb.get("inline") is False  # только нижняя клавиатура, кнопок справки нет
-    for title in ("Пользователь:", "Заместитель главного администратора:", "Главный администратор:",
-                  "Руководитель:", "Владелец:"):
-        assert title not in text
-    assert "\n\n/" not in text.split("\n", 2)[2]  # список сплошной, без пустых строк между ролями
-    # порядок — от команд младших ролей к старшим
-    order = ["\n/хелп ", "\n/мут ", "\n/очистить ", "\n/кик ", "\n/списокправ"]
+    order = ["\n📋 Основное\n", "\n🔗 Проекты\n", "\n🏷 Никнеймы\n", "\n🚨 Модерация\n",
+             "\n🎭 Роли\n", "\n⚙️ Настройки\n", "\n🌐 Сетки\n"]
     positions = [text.index(t) for t in order]
     assert positions == sorted(positions)
-    assert "/панель" not in text and "_" not in text
+    assert "Пользователь:" not in text and "Руководитель:" not in text
+    assert "/help" not in text and "/mute" not in text and "алиас" not in text
+    assert "/панель" not in text and "_" not in text and "📌 Другое" not in text
+    mod_part = text.split("🚨 Модерация")[1].split("🎭 Роли")[0]
+    assert "\n/мут — " in mod_part and "\n/очистить — " in mod_part
+    assert "\n/проект <название> <ссылка> — " in text  # владельцу видны подсказки изменения проектов
     assert text.count("\n/мут ") == 1 and text.count("/списокправ") == 1
-    # участник с ролью ГА видит команды только до своей роли
+    # участник с ролью ГА видит только доступные ему команды
     run(bot, message("/роль 20 га", from_id=INVITER))
     run(bot, message("/хелп", from_id=MEMBER))
     text = bot.vk.last()
-    assert "\n/очистить " in text and "\n/мут " in text
-    assert "\n/кик " not in text and "/списокправ" not in text
-    # пользователь — только свои команды
+    assert "\n/очистить — " in text and "\n/мут — " in text
+    assert "\n/кик — " not in text and "/списокправ" not in text and "⚙️ Настройки" not in text
+    # пользователь — только свои команды, без разделов, где ему ничего не доступно
     run(bot, message("/хелп", from_id=MOD))
     text = bot.vk.last()
-    assert "\n/топ " in text and "\n/мут " not in text
+    assert "\n/топ — " in text and "🚨 Модерация" not in text and "<ссылка>" not in text
     # подробная справка по команде — с полным названием роли
     run(bot, message("/хелп мут", from_id=INVITER))
     assert "Как писать: /мут" in bot.vk.last() and "Доступна с роли: Заместитель главного администратора" in bot.vk.last()
