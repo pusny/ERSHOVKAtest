@@ -59,6 +59,21 @@ def test_role_by_network(bot):
         assert "га" in names
     run(bot, message("/роль 20 -га сетка ершовка", from_id=INVITER))
     assert "снята" in bot.vk.last() and "выполнено в 2 из 2" in bot.vk.last()
+    # короткая форма: /роль <цель> <приоритет> <сетка>
+    run(bot, message("/роль 20 55 ершовка", from_id=INVITER))
+    assert "выполнено в 2 из 2" in bot.vk.last()
+    for peer in (PEER, OTHER):
+        names = [r["name"] for r in bot.loop.run_until_complete(bot.repo.user_roles(peer, MEMBER))]
+        assert "га" in names
+    run(bot, message("/роль 20 -55 ершовка", from_id=INVITER))
+    assert "снята" in bot.vk.last() and "выполнено в 2 из 2" in bot.vk.last()
+    run(bot, message("/роль 20 главный следящий ершовка", from_id=INVITER))  # название из нескольких слов
+    assert "выполнено в 2 из 2" in bot.vk.last()
+    # без сетки с таким названием — обычная выдача в этой беседе
+    run(bot, message("/роль 20 главный следящий", from_id=INVITER))
+    assert "уже есть роль «ГС»" in bot.vk.last()
+    run(bot, message("/роль 20 55 нетакой", from_id=INVITER))
+    assert "не найдена" in bot.vk.last()
 
 
 def test_temp_ban_and_expiry(bot):

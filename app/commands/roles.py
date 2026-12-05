@@ -29,9 +29,10 @@ RESERVED = SUB_CREATE | SUB_DELETE | SUB_PERM | SUB_PRIORITY | SUB_RESET | set(R
 
 USAGE = (
     "Использование:\n"
-    "/роль <цель> <роль или приоритет> — выдать роль (например /роль @имя 30)\n"
+    "/роль <цель> <роль или приоритет> — выдать роль (например /роль @имя 55)\n"
     "/роль <цель> -<роль> — снять роль\n"
-    "/роль <цель> <роль> сетка <название> — выдать во всех беседах сетки\n"
+    "/роль <цель> <приоритет> <сетка> — выдать во всех беседах сетки (например /роль @имя 55 ершовка)\n"
+    "/роль <цель> -<приоритет> <сетка> — снять во всех беседах сетки\n"
     "/роль создать <имя> [приоритет] [описание] — создать роль\n"
     "/роль удалить <имя> — удалить роль\n"
     "/роль право <роль> +<право> -<право> … — изменить права роли\n"
@@ -240,11 +241,34 @@ async def _reset(ctx: Ctx) -> None:
     await ctx.reply(f"Роль «{role_title(role['name'])}» сброшена по умолчанию: приоритет {priority}, стандартные права.")
 
 
+async def _trailing_network(ctx: Ctx, args: list[str]) -> tuple[list[str], str | None]:
+    """«/роль @имя 55 ершовка»: последнее слово — сетка, если это не часть названия роли.
+
+    Сначала пробуем всё как роль («главный следящий»), и только если такой роли нет,
+    а последнее слово — существующая сетка, а остальное — роль, выдаём по сетке.
+    """
+    if len(args) < 2:
+        return args, None
+    whole = " ".join(args).lower().strip("-").strip()
+    role, _ = await _find_role(ctx.bot.repo, ctx.peer_id, whole)
+    if role is not None:
+        return args, None
+    if await ctx.bot.repo.get_network_by_name(args[-1]) is None:
+        return args, None
+    rest = " ".join(args[:-1]).lower().strip("-").strip()
+    role, _ = await _find_role(ctx.bot.repo, ctx.peer_id, rest)
+    if role is None:
+        return args, None
+    return args[:-1], args[-1]
+
+
 async def _grant_or_revoke(ctx: Ctx) -> None:
     target = ctx.take_target()
     args, network_name = split_network(ctx.args)
     if not args:
         raise UserError(USAGE)
+    if network_name is None:
+        args, network_name = await _trailing_network(ctx, args)
     # Название может быть из нескольких слов («спец администратор») или приоритетом («30»).
     token = " ".join(args).lower()
     revoke = token.startswith("-") or token.endswith("-")
@@ -415,7 +439,7 @@ async def cmd_staff(ctx: Ctx) -> None:
 
 def register(bot: "Bot") -> None:
     command(bot, "role", ("role", "роль"), "roles.manage", cmd_role,
-            "выдать или снять роль; создать, удалить, право, приоритет, сброс", "<цель> <роль или -роль>",
+            "выдать или снять роль; создать, удалить, право, приоритет, сброс", "<цель> <роль или приоритет> [сетка]",
             category="admin", extra_perms=("roles.edit",))
     command(bot, "roles", ("roles", "роли"), "roles.view", cmd_roles, "роли беседы; права роли — /роли <роль>",
             "[роль]", cooldown=3)
