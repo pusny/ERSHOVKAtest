@@ -405,7 +405,7 @@ class Repo:
 
     async def user_roles(self, peer_id: int, user_id: int) -> list[Row]:
         return await self.db.fetchall(
-            """SELECT r.* FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+            """SELECT r.*, ur.granted_by AS granted_by FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                WHERE ur.conversation_id=? AND ur.user_id=? ORDER BY r.priority DESC""",
             (peer_id, user_id),
         )
@@ -445,7 +445,7 @@ class Repo:
 
     async def role_holders(self, peer_id: int, min_priority: int) -> list[Row]:
         return await self.db.fetchall(
-            """SELECT ur.user_id, r.name, r.priority FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+            """SELECT ur.user_id, r.name, r.priority, ur.granted_by FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                WHERE ur.conversation_id=? AND r.priority>=? ORDER BY r.priority DESC, ur.user_id""",
             (peer_id, min_priority),
         )

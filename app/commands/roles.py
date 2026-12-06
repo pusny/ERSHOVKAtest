@@ -10,7 +10,7 @@ from ..core.i18n import (
     PERMISSIONS, ROLE_ALIASES, perm_code, perm_codes, perm_from_input, role_button, role_emoji, role_from_input, role_title,
 )
 from ..core.parsing import PERM_RE, ROLE_NAME_RE, clean_label, safe_text
-from ..core.permissions import ALL_KNOWN_NODES, DEFAULT_CUSTOM_PRIORITY, SYSTEM_ROLES, VK_ADMIN_ROLE
+from ..core.permissions import ALL_KNOWN_NODES, DEFAULT_CUSTOM_PRIORITY, SYSTEM_ROLES, VK_ADMIN_ROLE, is_given_role
 from .common import check_hierarchy, command, log, mention
 from ..vk import VKAPIError
 from .netutil import access_in, network_report, network_targets, split_network
@@ -273,11 +273,16 @@ async def _apply_role(bot, peer_id: int, target: int, role, by: int, revoke: boo
     others = [r for r in current if r["id"] != role["id"]]
     if revoke:
         return await repo.revoke_role(peer_id, target, role["id"]), others
-    if len(current) == 1 and not others:
+    same = [r for r in current if r["id"] == role["id"]]
+    if same and not others and is_given_role(same[0]):
         return False, []
     for r in others:
         await repo.revoke_role(peer_id, target, r["id"])
-    if len(current) == len(others):
+    if same and not is_given_role(same[0]):
+        # «Пользователь», который бот поставил сам, становится выданным: важнее админки беседы ВК.
+        await repo.revoke_role(peer_id, target, role["id"])
+        same = []
+    if not same:
         await repo.grant_role(peer_id, target, role["id"], by)
     return True, others
 
@@ -459,9 +464,10 @@ async def cmd_staff(ctx: Ctx) -> None:
         offer(r["user_id"], r["priority"], r["name"])
     if await bot.settings.get(ctx.peer_id, "vk_admin_has_admin_role"):
         vk_role = await repo.get_role(ctx.peer_id, VK_ADMIN_ROLE)
+        with_role = {r["user_id"] for r in await repo.role_holders(ctx.peer_id, 0) if is_given_role(r)}
         for uid in await repo.vk_admins(ctx.peer_id):
-            # Выданная роль важнее, даже если она младше; без неё — «Админ беседы» (права как у СА).
-            if uid > 0 and uid not in best:
+            # Выданная роль важнее, даже «Пользователь»; без неё — «Админ беседы» (права как у СА).
+            if uid > 0 and uid not in best and uid not in with_role:
                 best[uid] = (vk_role["priority"] if vk_role else SYSTEM_ROLES[VK_ADMIN_ROLE][0], "vk_admin")
 
     if not best:

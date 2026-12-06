@@ -13,7 +13,6 @@ from ..vk import VKAPIError
 from ..core.i18n import role_button, role_emoji
 from ..core.main_keyboard import main_keyboard
 from ..core.parsing import clean_label, safe_text
-from ..core.permissions import VK_ADMIN_ROLE
 from ..render.stats_card import StatsCard, render_stats_card
 from ..repo import now
 from .common import command, dt, log, mention
@@ -63,9 +62,8 @@ async def _stats_data(ctx: Ctx, target: int) -> dict:
     access = await bot.access.compute(peer, target)
     top_role = access.role_names[0] if access.role_names else None
     if access.vk_admin_role_implicit:
-        # Выданная роль (кроме «Пользователь») важнее; без неё — «Админ беседы», а не СА.
-        given = [n for n in access.role_names if n not in (VK_ADMIN_ROLE, "member")]
-        top_role = given[0] if given else "vk_admin"
+        # Админ беседы ВК без выданной роли — «Админ беседы», а не СА.
+        top_role = "vk_admin"
     rank, ranked = await repo.message_rank(peer, target)
     active_warns = await repo.count_mod(peer, target, "warns", True)
     threshold = await bot.settings.get(peer, "warn_threshold")

@@ -573,9 +573,32 @@ def test_given_role_beats_chat_admin_label(bot):
     assert "Роль: 🔰ГА" in bot.vk.edits[-1][2]
     run(bot, message("/админы", from_id=INVITER))
     assert "[id30|User30] - 🔰ГА" in bot.vk.last()
-    # права админа беседы при этом остаются (как у СА): может выдать ЗГА
+    # выданная роль главнее админки ВК: права — как у ГА, выдавать роли нельзя
+    run(bot, message("/роль 20 зга", from_id=MOD))
+    assert "требуется право «выдача ролей»" in bot.vk.last()
+    # выдали «Пользователя» (по приоритету 10) — он и показывается, не СА и не «Админ беседы»
+    run(bot, message("/роль 30 10", from_id=INVITER))
+    assert "понижен(а): 🔰ГА → ♨️Пользователь" in bot.vk.last()
+    run(bot, message("/статс 30", from_id=INVITER))
+    assert "Роль: ♨️Пользователь" in bot.vk.edits[-1][2]
+    run(bot, message("/админы", from_id=INVITER))
+    assert "User30" not in bot.vk.last()
+
+
+def test_auto_member_role_keeps_chat_admin(bot):
+    invite_bot(bot)
+    grant_admin(bot)
+    bot.vk.members[MOD] = {"is_admin": True}
+    bot.loop.run_until_complete(bot.admin.check(PEER))
+    # бот сам ставит «Пользователя» всем пишущим — это не отменяет админку беседы ВК
+    run(bot, message("привет", from_id=MOD))
     run(bot, message("/роль 20 зга", from_id=MOD))
     assert "получает роль «ЗГА»" in bot.vk.last()
+    # а «Пользователь», выданный командой, — отменяет
+    run(bot, message("/роль 30 пользователь", from_id=INVITER))
+    assert "получает роль «Пользователь»" in bot.vk.last()
+    run(bot, message("/роль 20 га", from_id=MOD))
+    assert "требуется право «выдача ролей»" in bot.vk.last()
 
 
 def test_call_in_chat(bot):

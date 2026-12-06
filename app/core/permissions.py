@@ -115,6 +115,12 @@ def node_matches(granted: str, required: str) -> bool:
     return False
 
 
+def is_given_role(row) -> bool:
+    """Роль выдана командой /роль. «Пользователь» без выдавшего бот ставит сам всем, кто пишет
+    (настройка «авто роль пользователя»), — это не выданная роль."""
+    return not (row["name"] == "member" and row["granted_by"] is None)
+
+
 @dataclass
 class Access:
     user_id: int
@@ -223,6 +229,8 @@ class AccessService:
         conv = await repo.get_conversation(peer_id)
         roles = list(await repo.user_roles(peer_id, user_id))
         access.explicit_roles = bool(roles)
+        # Роль выдана командой (а не «Пользователь», который бот сам даёт всем пишущим).
+        has_given_role = any(is_given_role(r) for r in roles)
         names = {r["name"] for r in roles}
 
         if conv is not None and conv["bot_owner_user_id"] == user_id:
@@ -235,8 +243,10 @@ class AccessService:
 
         member = await repo.member(peer_id, user_id)
         access.is_vk_admin = bool(member and member["is_vk_admin"])
+        # Права СА от админки ВК — только тем, кому роль в боте не выдана: выданная роль
+        # (даже «Пользователь») главнее, у участника одна роль.
         if (access.is_vk_admin and await self.bot.settings.get(peer_id, "vk_admin_has_admin_role")
-                and VK_ADMIN_ROLE not in names):
+                and not has_given_role and VK_ADMIN_ROLE not in names):
             role = await repo.get_role(peer_id, VK_ADMIN_ROLE)
             if role:
                 roles.append(role)
